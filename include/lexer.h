@@ -6,24 +6,24 @@
 
 namespace viper {
 
+// Pulls characters from a FILE* stream and groups them into Viper tokens.
 class Lexer {
 public:
     explicit Lexer(std::FILE* in = stdin);
 
-    // Returns one of the Token enum values, or an ASCII char for
-    // single-character tokens like '+', '(', ';', etc.
+    // Advances the stream to the next token (Token enum value or raw ASCII char).
     int getTok();
 
-    // Last identifier / number recognized (valid after the
-    // corresponding getTok() return value).
+    // Valid immediately after getTok() returns token_identifier or token_number.
     const std::string& identifier() const { return IdentifierStr_; }
     double number() const { return NumVal_; }
 
+    // Rebinds the lexer to a new stream and resets lookahead state.
     void setInput(std::FILE* in);
 
 private:
     std::FILE* in_;
-    int LastChar_ = ' ';
+    int LastChar_ = ' '; // 1-char lookahead, initialized to whitespace to prime getTok().
     std::string IdentifierStr_;
     double NumVal_ = 0.0;
 };

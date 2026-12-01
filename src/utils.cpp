@@ -20,4 +20,14 @@ std::unique_ptr<FunctionAST> ErrorLogger::logErrorF(const char* str) {
     return nullptr;
 }
 
+llvm::Value* ErrorLogger::logErrorV(const char* str) {
+    logError(str);
+    return nullptr;
+}
+
+llvm::Function* ErrorLogger::logErrorFn(const char* str) {
+    logError(str);
+    return nullptr;
+}
+
 } // namespace viper

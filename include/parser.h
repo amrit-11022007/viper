@@ -9,6 +9,7 @@
 
 namespace viper {
 
+// Recursive-descent + operator-precedence parser that drives Viper's REPL/compiler loop.
 class Parser {
 public:
     explicit Parser(Lexer& lexer,
@@ -27,8 +28,11 @@ public:
     std::unique_ptr<FunctionAST> parseTopLevelExpression();
     std::unique_ptr<PrototypeAST> parseExtern();
 
+    // Runs the top-level parse + LLVM IR codegen loop until token_eof.
     void mainLoop(bool interactive = false);
 
+    CodegenContext& codegen() { return codegen_; }
+    const CodegenContext& codegen() const { return codegen_; }
     int errorCount() const { return logger_.errorCount(); }
 
 private:
@@ -39,14 +43,16 @@ private:
     std::unique_ptr<ExpressionAST> parseBinaryOperationsRHS(
         int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS);
 
+    // Parses each top-level construct, generates its LLVM IR, and prints it to out_.
     void handleDefinition();
     void handleExtern();
     void handleTopLevelExpression();
 
     Lexer& lexer_;
     ErrorLogger logger_;
+    CodegenContext codegen_;
     std::FILE* out_;
-    int CurrentToken_ = 0;
+    int CurrentToken_ = 0; // Current lookahead token; 0 means unprimed.
     std::map<char, int> BinopPrecedence_;
 };
 

@@ -2,6 +2,7 @@
 
 namespace viper {
 
+// Negative values distinguish keywords/EOF/literals from single-char ASCII tokens (e.g. '+', '(').
 enum Token {
     token_eof        = -1,
     token_function   = -2,

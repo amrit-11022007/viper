@@ -1,12 +1,13 @@
 # Viper
 
-Viper is an experimental programming language implemented in object-oriented C++17, inspired by the LLVM Kaleidoscope tutorial.
+Viper is an experimental programming language implemented in object-oriented C++17 with LLVM IR code generation, inspired by the LLVM Kaleidoscope tutorial.
 
 ## Features
 
-- **Class-based architecture**: Clean separation across `Lexer`, `Parser`, `ErrorLogger`, and the `ExpressionAST` / `PrototypeAST` / `FunctionAST` node hierarchy (no global mutable parser state).
-- **Lexer**: Recognizes `function`, `extern`, identifiers, floating-point numbers, `#` line comments, and single-character tokens.
-- **Recursive-descent & operator-precedence parser**: Supports parenthesized expressions, function calls, `extern` declarations, `function` definitions, top-level expressions, and binary operators (`<`, `+`, `-`, `*`).
+- **Class-based architecture**: Clean separation across `Lexer`, `Parser`, `CodegenContext`, `ErrorLogger`, and the `ExpressionAST` / `PrototypeAST` / `FunctionAST` node hierarchy (no global mutable compiler or LLVM state).
+- **Lexer**: Recognizes `function`, `extern`, identifiers (`[a-zA-Z_][a-zA-Z0-9_]*`), floating-point numbers, `#` line comments, and single-character tokens.
+- **Recursive-descent & operator-precedence parser**: Supports parenthesized expressions, function calls, `extern` declarations, `function` definitions, top-level expressions, and binary operators (`<`, `+`, `-`, `*`, `/`).
+- **LLVM IR code generation**: Lowers AST nodes into verified LLVM IR (`double`-typed functions, arithmetic/comparison instructions, function calls, and `extern` declarations) via `LLVMContext`, `Module`, and `IRBuilder`.
 - **Interactive REPL & file input**: Run interactively from a terminal (`ready> ` prompt), via stdin piping, or by passing a source file path.
 
 ## Project Structure
@@ -17,12 +18,13 @@ viper/
 ├── LICENSE
 ├── README.md
 ├── include/
-│   ├── ast.h        # AST node classes
+│   ├── ast.h        # CodegenContext and AST node classes
 │   ├── lexer.h      # Lexer class
 │   ├── parser.h     # Parser class
 │   ├── token.h      # Token enum
 │   └── utils.h      # ErrorLogger class
 ├── src/
+│   ├── ast.cpp      # LLVM IR codegen implementations
 │   ├── lexer.cpp
 │   ├── main.cpp     # CLI / REPL entry point
 │   ├── parser.cpp
@@ -31,14 +33,20 @@ viper/
     └── test_viper.cpp
 ```
 
-## Building
+## Prerequisites
 
-Requires a C++17 compiler and CMake 3.16+.
+- A C++17 compiler (GCC or Clang)
+- CMake 3.16+
+- LLVM development headers and libraries (with `LLVMConfig.cmake` discoverable by CMake)
+
+## Building
 
 ```bash
 cmake -B build
 cmake --build build
 ```
+
+If LLVM is installed in a non-standard prefix, pass `-DCMAKE_PREFIX_PATH=/path/to/llvm` to `cmake -B build`.
 
 ## Running Tests
 
@@ -58,11 +66,26 @@ Example session:
 
 ```text
 ready> extern sin(x);
-Parsed an extern
+Read extern:
+declare double @sin(double)
+
 ready> function compute(a b) a + sin(b) * 2;
-Parsed a function definition.
+Read function definition:
+define double @compute(double %a, double %b) {
+entry:
+  %calltmp = call double @sin(double %b)
+  %multmp = fmul double %calltmp, 2.000000e+00
+  %addtmp = fadd double %a, %multmp
+  ret double %addtmp
+}
+
 ready> compute(1, 2);
-Parsed a top-level expression
+Read top-level expression:
+define double @__anon_expr() {
+entry:
+  %calltmp = call double @compute(double 1.000000e+00, double 2.000000e+00)
+  ret double %calltmp
+}
 ```
 
 ### From a File or Pipe

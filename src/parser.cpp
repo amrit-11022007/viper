@@ -1,18 +1,22 @@
 #include "parser.h"
 #include <string>
 #include <vector>
+#include <llvm/IR/Function.h>
+#include <llvm/Support/raw_ostream.h>
 
 namespace viper {
 
 Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut)
     : lexer_(lexer),
       logger_(errOut),
+      codegen_(logger_),
       out_(out),
       BinopPrecedence_{
           {'<', 10},
           {'+', 20},
           {'-', 20},
           {'*', 40},
+          {'/', 40},
       } {}
 
 int Parser::getNextToken() {
@@ -58,8 +62,9 @@ std::unique_ptr<ExpressionAST> Parser::parseParentExpression() {
 
 std::unique_ptr<ExpressionAST> Parser::parseIdentifierExpression() {
     std::string IdName = lexer_.identifier();
-    getNextToken(); // eat identifier
+    getNextToken();
 
+    // No '(' after identifier => variable reference; otherwise function call.
     if (CurrentToken_ != '(') {
         return std::make_unique<VariableExpressionAST>(IdName);
     }
@@ -110,6 +115,7 @@ std::unique_ptr<ExpressionAST> Parser::parseExpression() {
     return parseBinaryOperationsRHS(0, std::move(LHS));
 }
 
+// Operator-precedence climbing: folds operators whose precedence >= ExpressionPrecedence.
 std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
     int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS) {
     while (true) {
@@ -119,13 +125,14 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
         }
 
         int BinOp = CurrentToken_;
-        getNextToken(); // eat binary operator
+        getNextToken();
 
         auto RHS = parsePrimary();
         if (!RHS) {
             return nullptr;
         }
 
+        // If the next operator binds tighter, let it claim RHS as its LHS first.
         int NextPrec = getTokenPrecedence();
         if (TokenPrecedence < NextPrec) {
             RHS = parseBinaryOperationsRHS(TokenPrecedence + 1, std::move(RHS));
@@ -151,6 +158,7 @@ std::unique_ptr<PrototypeAST> Parser::parsePrototype() {
         return logger_.logErrorP("Expected '(' in prototype");
     }
 
+    // Viper parameters are space-separated inside `(...)`, e.g. `function add(a b) a + b`.
     std::vector<std::string> ArgNames;
     while (getNextToken() == token_identifier) {
         ArgNames.push_back(lexer_.identifier());
@@ -179,6 +187,7 @@ std::unique_ptr<FunctionAST> Parser::parseDefinition() {
 
 std::unique_ptr<FunctionAST> Parser::parseTopLevelExpression() {
     if (auto E = parseExpression()) {
+        // Wrap bare top-level expressions in a zero-arg anonymous function for codegen.
         auto Proto = std::make_unique<PrototypeAST>(
             "__anon_expr", std::vector<std::string>());
         return std::make_unique<FunctionAST>(std::move(Proto), std::move(E));
@@ -192,24 +201,47 @@ std::unique_ptr<PrototypeAST> Parser::parseExtern() {
 }
 
 void Parser::handleDefinition() {
-    if (parseDefinition()) {
-        std::fprintf(out_, "Parsed a function definition.\n");
+    if (auto FnAST = parseDefinition()) {
+        if (auto* FnIR = FnAST->codegen(codegen_)) {
+            // Print the LLVM IR for this function definition (`define double @name(...)`).
+            std::string ir;
+            llvm::raw_string_ostream os(ir);
+            FnIR->print(os);
+            std::fprintf(out_, "Read function definition:\n%s\n", ir.c_str());
+        }
     } else {
+        // Skip the bad token for basic panic-mode error recovery.
         getNextToken();
     }
 }
 
 void Parser::handleExtern() {
-    if (parseExtern()) {
-        std::fprintf(out_, "Parsed an extern\n");
+    if (auto ProtoAST = parseExtern()) {
+        if (auto* ProtoIR = ProtoAST->codegen(codegen_)) {
+            // Print the LLVM IR declaration (`declare double @name(...)`).
+            std::string ir;
+            llvm::raw_string_ostream os(ir);
+            ProtoIR->print(os);
+            std::fprintf(out_, "Read extern:\n%s\n", ir.c_str());
+        }
     } else {
         getNextToken();
     }
 }
 
 void Parser::handleTopLevelExpression() {
-    if (parseTopLevelExpression()) {
-        std::fprintf(out_, "Parsed a top-level expression\n");
+    if (auto FnAST = parseTopLevelExpression()) {
+        if (auto* FnIR = FnAST->codegen(codegen_)) {
+            // Print the anonymous wrapper function IR (`define double @__anon_expr()`).
+            std::string ir;
+            llvm::raw_string_ostream os(ir);
+            FnIR->print(os);
+            std::fprintf(out_, "Read top-level expression:\n%s\n", ir.c_str());
+
+            // Remove the temporary anonymous function from the LLVM Module so future
+            // top-level expressions can reuse the `__anon_expr` name without colliding.
+            FnIR->eraseFromParent();
+        }
     } else {
         getNextToken();
     }
@@ -229,6 +261,7 @@ void Parser::mainLoop(bool interactive) {
             case token_eof:
                 return;
             case ';':
+                // Prompt before reading the next token so interactive sessions don't stall silently.
                 if (interactive) {
                     std::fprintf(out_, "ready> ");
                     std::fflush(out_);
