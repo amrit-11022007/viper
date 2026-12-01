@@ -10,4 +10,4 @@ enum Token {
     token_number     = -5,
 };
 
-}
+} // namespace viper
