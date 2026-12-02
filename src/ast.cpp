@@ -37,14 +37,19 @@ llvm::Value* NumberExpressionAST::codegen(CodegenContext& ctx) {
 }
 
 llvm::Value* VariableExpressionAST::codegen(CodegenContext& ctx) {
-    // Look up the variable name in the current function's symbol table (currently only
-    // function parameters are bound here). In SSA form, this Value* is usually an Argument*.
+    // Look up the variable's stack slot (`alloca`) in the current function's symbol table.
     auto it = ctx.namedValues().find(Name_);
     if (it == ctx.namedValues().end()) {
         std::string msg = "Unknown variable name: " + Name_;
         return ctx.logger().logErrorV(msg.c_str());
     }
-    return it->second;
+
+    // Load the current 64-bit double value from the variable's stack allocation.
+    return ctx.builder().CreateLoad(
+        llvm::Type::getDoubleTy(ctx.context()),
+        it->second,
+        Name_.c_str()
+    );
 }
 
 llvm::Value* BinaryExpressionAST::codegen(CodegenContext& ctx) {
@@ -114,14 +119,67 @@ llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
     return ctx.builder().CreateCall(CalleeF, ArgsV, "calltmp");
 }
 
+bool AssignmentStatementAST::codegen(CodegenContext& ctx) {
+    // Evaluate the right-hand side expression before updating or allocating storage.
+    llvm::Value* value = Value_->codegen(ctx);
+    if (!value) {
+        return false;
+    }
+
+    // Reuse an existing stack slot if the variable is already in scope (parameter or
+    // previously assigned local); otherwise allocate a new double slot on the stack.
+    auto& namedValues = ctx.namedValues();
+    auto it = namedValues.find(Name_);
+    llvm::AllocaInst* storage = nullptr;
+    if (it == namedValues.end()) {
+        storage = ctx.builder().CreateAlloca(
+            llvm::Type::getDoubleTy(ctx.context()),
+            nullptr,
+            Name_
+        );
+        namedValues[Name_] = storage;
+    } else {
+        storage = it->second;
+    }
+
+    ctx.builder().CreateStore(value, storage);
+    return true;
+}
+
+bool ReturnStatementAST::codegen(CodegenContext& ctx) {
+    // Evaluate the return expression and terminate the current BasicBlock with `ret`.
+    llvm::Value* value = Value_->codegen(ctx);
+    if (!value) {
+        return false;
+    }
+    ctx.builder().CreateRet(value);
+    return true;
+}
+
+bool BlockAST::codegen(CodegenContext& ctx) {
+    for (const auto& Statement : Statements_) {
+        // Every LLVM BasicBlock must end with at most one terminator instruction (`ret`, `br`,
+        // etc.), so any statement emitted after a `return` in the same block is unreachable.
+        if (ctx.builder().GetInsertBlock()->hasTerminator()) {
+            ctx.logger().logError("Unreachable statement after return");
+            return false;
+        }
+        if (!Statement->codegen(ctx)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 llvm::Function* PrototypeAST::codegen(CodegenContext& ctx) {
     // Reuse an existing declaration if this prototype was already declared, ensuring the
-    // parameter count matches so we do not create duplicate renamed symbols (e.g. `foo.1`).
+    // parameter count matches so we do not emit duplicate renamed symbols.
     if (llvm::Function* Existing = ctx.module().getFunction(Name_)) {
         if (Existing->arg_size() != Args_.size()) {
             std::string msg = "Function '" + Name_ + "' redeclared with different number of args";
             return ctx.logger().logErrorFn(msg.c_str());
         }
+        // If this was an `extern` declaration (empty body), sync its parameter names.
         if (Existing->empty()) {
             unsigned Idx = 0;
             for (auto& Arg : Existing->args()) {
@@ -155,17 +213,13 @@ llvm::Function* PrototypeAST::codegen(CodegenContext& ctx) {
 
 llvm::Function* FunctionAST::codegen(CodegenContext& ctx) {
     // First, check for an existing declaration from a prior `extern`, or create a new one.
-    llvm::Function* TheFunction = ctx.module().getFunction(Proto_->getName());
-    if (!TheFunction) {
-        TheFunction = Proto_->codegen(ctx);
-    }
-    if (!TheFunction) {
-        return nullptr;
-    }
+    llvm::Function* TheFunction = Proto_->codegen(ctx);
+    if (!TheFunction) return nullptr;
 
     // Reject redefinition if the function already has basic blocks (i.e. a body).
     if (!TheFunction->empty()) {
-        return ctx.logger().logErrorFn("Function cannot be redefined.");
+        ctx.logger().logErrorFn("Function cannot be redefined.");
+        return nullptr;
     }
 
     // If reusing an earlier `extern` declaration, verify arity and sync parameter names
@@ -184,30 +238,45 @@ llvm::Function* FunctionAST::codegen(CodegenContext& ctx) {
     llvm::BasicBlock* BB = llvm::BasicBlock::Create(ctx.context(), "entry", TheFunction);
     ctx.builder().SetInsertPoint(BB);
 
-    // Populate the per-function symbol table with the incoming Argument* values.
+    // Populate the per-function symbol table with stack-allocated storage (`alloca`) for each
+    // parameter so parameters and local variables are accessed uniformly and can be reassigned.
     ctx.namedValues().clear();
-    for (auto& Arg : TheFunction->args()) {
-        ctx.namedValues()[std::string(Arg.getName())] = &Arg;
+    for (auto& arg : TheFunction->args()) {
+        std::string name = std::string(arg.getName());
+        llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
+            llvm::Type::getDoubleTy(ctx.context()),
+            nullptr,
+            name
+        );
+        ctx.builder().CreateStore(&arg, storage);
+        ctx.namedValues()[name] = storage;
     }
 
-    if (llvm::Value* RetVal = Body_->codegen(ctx)) {
-        // Terminate the BasicBlock with a `ret double %RetVal` instruction (every LLVM
-        // BasicBlock must end with a terminator instruction).
-        ctx.builder().CreateRet(RetVal);
-
-        // Run LLVM's structural IR verifier (checks SSA dominance, types, terminators).
-        // Note: verifyFunction returns `true` if an error was found.
-        if (llvm::verifyFunction(*TheFunction, &llvm::errs())) {
-            TheFunction->eraseFromParent();
-            return ctx.logger().logErrorFn("Generated invalid LLVM IR for function.");
-        }
-
-        return TheFunction;
+    // Emit IR for the function body block; clean up the incomplete function on error.
+    if (!Body_->codegen(ctx)) {
+        TheFunction->eraseFromParent();
+        ctx.namedValues().clear();
+        return nullptr;
     }
 
-    // Error generating the body: remove the incomplete function from the Module.
-    TheFunction->eraseFromParent();
-    return nullptr;
+    // Every LLVM BasicBlock must end with a terminator; emit an implicit `ret double 0.0`
+    // if the body block did not end with an explicit `return` statement.
+    if (!ctx.builder().GetInsertBlock()->hasTerminator()) {
+        ctx.builder().CreateRet(llvm::ConstantFP::get(ctx.context(), llvm::APFloat(0.0)));
+    }
+
+    // Run LLVM's structural IR verifier (checks SSA dominance, types, terminators).
+    // Note: verifyFunction returns `true` if an error was found.
+    if (llvm::verifyFunction(*TheFunction, &llvm::errs())) {
+        std::string msg = "Generated invalid LLVM IR for function: " + Proto_->getName();
+        ctx.logger().logErrorFn(msg.c_str());
+        TheFunction->eraseFromParent();
+        ctx.namedValues().clear();
+        return nullptr;
+    }
+
+    ctx.namedValues().clear();
+    return TheFunction;
 }
 
 } // namespace viper

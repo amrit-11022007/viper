@@ -26,9 +26,9 @@ std::FILE* makeStringFile(const std::string& content) {
 void testLexerTokens() {
     std::FILE* f = makeStringFile(
         "# comment line\n"
-        "function fib(x) x + 1.25;\n"
+        "fn fib(x) x + 1.25;\n"
         "extern sin(x);\n"
-        ".5 + foo_bar / 2\n");
+        "return .5 + foo_bar / 2\n");
     viper::Lexer lexer(f);
 
     assert(lexer.getTok() == viper::token_function);
@@ -54,6 +54,7 @@ void testLexerTokens() {
     assert(lexer.getTok() == ')');
     assert(lexer.getTok() == ';');
 
+    assert(lexer.getTok() == viper::token_return);
     assert(lexer.getTok() == viper::token_number);
     assert(std::fabs(lexer.number() - 0.5) < 1e-9);
     assert(lexer.getTok() == '+');
@@ -79,7 +80,14 @@ void testParserPrecedenceAndAst() {
     assert(parser.errorCount() == 0);
     assert(fn->getProto()->getName() == "__anon_expr");
 
-    auto* root = dynamic_cast<const viper::BinaryExpressionAST*>(fn->getBodyConst());
+    const viper::BlockAST* body = fn->getBodyConst();
+    assert(body != nullptr);
+    assert(body->getStatements().size() == 1);
+    auto* retStmt = dynamic_cast<const viper::ReturnStatementAST*>(
+        body->getStatements()[0].get());
+    assert(retStmt != nullptr);
+    auto* root = dynamic_cast<const viper::BinaryExpressionAST*>(
+        retStmt->getValueConst());
     assert(root != nullptr);
     assert(root->getOp() == '<');
 
@@ -89,18 +97,25 @@ void testParserPrecedenceAndAst() {
     // IRBuilder constant-folds pure ConstantFP expressions (1 + 6 - 2 < 10 => 1.0).
     assert(ir.find("ret double 1.000000e+00") != std::string::npos);
 
-    // Non-constant arguments emit full arithmetic and comparison IR instructions.
-    std::FILE* f2 = makeStringFile("function expr(a b c d) a + b * c - d / 2 < 10;");
+    // Non-constant arguments emit alloca/load slots plus full arithmetic and comparison IR.
+    std::FILE* f2 = makeStringFile(
+        "fn expr(a, b, c, d) {\n"
+        "    return a + b * c - d / 2 < 10;\n"
+        "}\n");
     viper::Lexer lexer2(f2);
     viper::Parser parser2(lexer2, devNull, devNull);
     parser2.mainLoop(false);
     assert(parser2.errorCount() == 0);
     std::string ir2 = parser2.codegen().dumpIR();
-    assert(ir2.find("fmul double %b, %c") != std::string::npos);
-    assert(ir2.find("fadd double %a, %multmp") != std::string::npos);
-    assert(ir2.find("fdiv double %d, 2.000000e+00") != std::string::npos);
-    assert(ir2.find("fsub double %addtmp, %divtmp") != std::string::npos);
-    assert(ir2.find("fcmp ult double %subtmp, 1.000000e+01") != std::string::npos);
+    assert(ir2.find("alloca double") != std::string::npos);
+    assert(ir2.find("load double, ptr") != std::string::npos);
+    assert(ir2.find("fmul double") != std::string::npos);
+    assert(ir2.find("fadd double") != std::string::npos);
+    assert(ir2.find("fdiv double") != std::string::npos);
+    assert(ir2.find("2.000000e+00") != std::string::npos);
+    assert(ir2.find("fsub double") != std::string::npos);
+    assert(ir2.find("fcmp ult double") != std::string::npos);
+    assert(ir2.find("1.000000e+01") != std::string::npos);
     assert(ir2.find("uitofp i1 %cmptmp to double") != std::string::npos);
 
     std::fclose(f2);
@@ -111,8 +126,20 @@ void testParserPrecedenceAndAst() {
 void testCodegenExternAndFunction() {
     std::FILE* f = makeStringFile(
         "extern cos(x);\n"
-        "extern pair(x y);\n"
-        "function pair(a b) a + cos(b);\n");
+        "extern pair(x, y);\n"
+        "fn pair(a, b) {\n"
+        "    return a + cos(b);\n"
+        "}\n"
+        "fn answer() {\n"
+        "    return 42;\n"
+        "}\n"
+        "fn compute(a, b) {\n"
+        "    x = a + b;\n"
+        "    x = x * 2;\n"
+        "    return x;\n"
+        "}\n"
+        "fn noop() {\n"
+        "}\n");
     std::FILE* devNull = makeStringFile("");
     viper::Lexer lexer(f);
     viper::Parser parser(lexer, devNull, devNull);
@@ -123,9 +150,65 @@ void testCodegenExternAndFunction() {
     std::string ir = parser.codegen().dumpIR();
     assert(ir.find("declare double @cos(double)") != std::string::npos);
     assert(ir.find("define double @pair(double %a, double %b)") != std::string::npos);
-    assert(ir.find("call double @cos(double %b)") != std::string::npos);
+    assert(ir.find("call double @cos(double") != std::string::npos);
+    assert(ir.find("define double @answer()") != std::string::npos);
+    assert(ir.find("ret double 4.200000e+01") != std::string::npos);
+    assert(ir.find("define double @compute(double %a, double %b)") != std::string::npos);
+    assert(ir.find("define double @noop()") != std::string::npos);
+    assert(ir.find("ret double 0.000000e+00") != std::string::npos);
 
     std::fclose(f);
+    std::fclose(devNull);
+}
+
+void testStatementsAndBlocks() {
+    std::FILE* devNull = makeStringFile("");
+    viper::ErrorLogger logger(devNull);
+    viper::CodegenContext ctx(logger);
+
+    // Local assignment, reassignment, and explicit return inside a BlockAST.
+    std::vector<std::unique_ptr<viper::StatementAST>> stmts;
+    stmts.push_back(std::make_unique<viper::AssignmentStatementAST>(
+        "x", std::make_unique<viper::NumberExpressionAST>(3.0)));
+    stmts.push_back(std::make_unique<viper::AssignmentStatementAST>(
+        "x", std::make_unique<viper::BinaryExpressionAST>(
+                 '+',
+                 std::make_unique<viper::VariableExpressionAST>("x"),
+                 std::make_unique<viper::NumberExpressionAST>(4.0))));
+    stmts.push_back(std::make_unique<viper::ReturnStatementAST>(
+        std::make_unique<viper::VariableExpressionAST>("x")));
+
+    auto fn = std::make_unique<viper::FunctionAST>(
+        std::make_unique<viper::PrototypeAST>("assign_fn", std::vector<std::string>{}),
+        std::make_unique<viper::BlockAST>(std::move(stmts)));
+    assert(fn->codegen(ctx) != nullptr);
+    assert(logger.errorCount() == 0);
+
+    std::string ir = ctx.dumpIR();
+    assert(ir.find("define double @assign_fn()") != std::string::npos);
+    assert(ir.find("store double 3.000000e+00, ptr %x") != std::string::npos);
+    assert(ir.find("ret double") != std::string::npos);
+
+    // Empty block gets an implicit `ret double 0.0`.
+    auto emptyFn = std::make_unique<viper::FunctionAST>(
+        std::make_unique<viper::PrototypeAST>("empty_fn", std::vector<std::string>{}),
+        std::make_unique<viper::BlockAST>(std::vector<std::unique_ptr<viper::StatementAST>>{}));
+    assert(emptyFn->codegen(ctx) != nullptr);
+    assert(logger.errorCount() == 0);
+    assert(ctx.dumpIR().find("ret double 0.000000e+00") != std::string::npos);
+
+    // Statements after `return` in the same block are rejected as unreachable.
+    std::vector<std::unique_ptr<viper::StatementAST>> badStmts;
+    badStmts.push_back(std::make_unique<viper::ReturnStatementAST>(
+        std::make_unique<viper::NumberExpressionAST>(1.0)));
+    badStmts.push_back(std::make_unique<viper::ReturnStatementAST>(
+        std::make_unique<viper::NumberExpressionAST>(2.0)));
+    auto badFn = std::make_unique<viper::FunctionAST>(
+        std::make_unique<viper::PrototypeAST>("unreachable_fn", std::vector<std::string>{}),
+        std::make_unique<viper::BlockAST>(std::move(badStmts)));
+    assert(badFn->codegen(ctx) == nullptr);
+    assert(logger.errorCount() == 1);
+
     std::fclose(devNull);
 }
 
@@ -144,11 +227,15 @@ void testMultipleTopLevelExpressions() {
 
 void testParseAndCodegenErrors() {
     std::FILE* f = makeStringFile(
-        "function bad(x 123) x;\n"
+        "fn bad(x 123) { return x; }\n"
+        "fn bad2(x,) { return x; }\n"
+        "fn missingBrace(x) return x;\n"
+        "fn missingSemi(x) { return x }\n"
         "(1 + 2;\n"
-        "function undefVar(x) y;\n"
-        "function dup(x) x;\n"
-        "function dup(x) x + 1;\n"
+        "fn undefVar(x) { return y; }\n"
+        "fn dup(x) { return x; }\n"
+        "fn dup(x) { return x + 1; }\n"
+        "fn afterRet(x) { return x; y = 1; }\n"
         "unknownFn(1);\n"
         "dup(1, 2);\n");
     std::FILE* devNull = makeStringFile("");
@@ -156,7 +243,7 @@ void testParseAndCodegenErrors() {
     viper::Parser parser(lexer, devNull, devNull);
 
     parser.mainLoop(false);
-    assert(parser.errorCount() >= 6);
+    assert(parser.errorCount() >= 10);
 
     std::fclose(f);
     std::fclose(devNull);
@@ -168,6 +255,7 @@ int main() {
     testLexerTokens();
     testParserPrecedenceAndAst();
     testCodegenExternAndFunction();
+    testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
     testParseAndCodegenErrors();
     std::printf("All Viper tests passed.\n");

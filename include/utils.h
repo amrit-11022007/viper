@@ -13,6 +13,8 @@ public:
     explicit ErrorLogger(std::FILE* out = stderr);
 
     std::unique_ptr<ExpressionAST> logError(const char* str);
+    std::unique_ptr<StatementAST> logErrorS(const char* str);
+    std::unique_ptr<BlockAST> logErrorB(const char* str);
     std::unique_ptr<PrototypeAST> logErrorP(const char* str);
     std::unique_ptr<FunctionAST> logErrorF(const char* str);
 

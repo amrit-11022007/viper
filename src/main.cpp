@@ -6,8 +6,8 @@
 
 int main(int argc, char* argv[]) {
     std::FILE* input = stdin;
-    bool closeInput = false;
-    bool interactive = isatty(fileno(stdin)) != 0;
+    bool closeInput = false; // Do not close stdin when Viper finishes.
+    bool interactive = isatty(fileno(stdin)) != 0; // Enable REPL prompts only for terminal input.
 
     if (argc > 1) {
         std::string arg = argv[1];

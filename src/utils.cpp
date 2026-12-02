@@ -10,6 +10,16 @@ std::unique_ptr<ExpressionAST> ErrorLogger::logError(const char* str) {
     return nullptr;
 }
 
+std::unique_ptr<StatementAST> ErrorLogger::logErrorS(const char* str) {
+    logError(str);
+    return nullptr;
+}
+
+std::unique_ptr<BlockAST> ErrorLogger::logErrorB(const char* str) {
+    logError(str);
+    return nullptr;
+}
+
 std::unique_ptr<PrototypeAST> ErrorLogger::logErrorP(const char* str) {
     logError(str);
     return nullptr;

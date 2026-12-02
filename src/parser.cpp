@@ -6,6 +6,17 @@
 
 namespace viper {
 
+namespace {
+
+// Wraps a single expression in a `return` statement inside a BlockAST body.
+std::unique_ptr<BlockAST> wrapExpressionAsBlock(std::unique_ptr<ExpressionAST> Expr) {
+    std::vector<std::unique_ptr<StatementAST>> Statements;
+    Statements.push_back(std::make_unique<ReturnStatementAST>(std::move(Expr)));
+    return std::make_unique<BlockAST>(std::move(Statements));
+}
+
+} // namespace
+
 Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut)
     : lexer_(lexer),
       logger_(errOut),
@@ -146,6 +157,76 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
     }
 }
 
+std::unique_ptr<StatementAST> Parser::parseReturnStatement() {
+    getNextToken(); // eat 'return'
+    auto Expr = parseExpression();
+    if (!Expr) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != ';') {
+        return logger_.logErrorS("Expected ';' after return statement");
+    }
+    getNextToken(); // eat ';'
+    return std::make_unique<ReturnStatementAST>(std::move(Expr));
+}
+
+std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
+    std::string Name = lexer_.identifier();
+    getNextToken(); // eat variable name
+
+    if (CurrentToken_ != '=') {
+        return logger_.logErrorS("Expected '=' in assignment statement");
+    }
+    getNextToken(); // eat '='
+
+    auto Value = parseExpression();
+    if (!Value) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != ';') {
+        return logger_.logErrorS("Expected ';' after assignment statement");
+    }
+    getNextToken(); // eat ';'
+    return std::make_unique<AssignmentStatementAST>(std::move(Name), std::move(Value));
+}
+
+std::unique_ptr<StatementAST> Parser::parseStatement() {
+    switch (CurrentToken_) {
+        case token_return:
+            return parseReturnStatement();
+        case token_identifier:
+            return parseAssignmentStatement();
+        case '{':
+            return parseBlock();
+        default:
+            return logger_.logErrorS("Expected statement in block");
+    }
+}
+
+std::unique_ptr<BlockAST> Parser::parseBlock() {
+    if (CurrentToken_ != '{') {
+        return logger_.logErrorB("Expected '{' to start block");
+    }
+    getNextToken(); // eat '{'
+
+    std::vector<std::unique_ptr<StatementAST>> Statements;
+    while (CurrentToken_ != '}' && CurrentToken_ != token_eof) {
+        auto Stmt = parseStatement();
+        if (!Stmt) {
+            return nullptr;
+        }
+        Statements.push_back(std::move(Stmt));
+    }
+
+    if (CurrentToken_ != '}') {
+        return logger_.logErrorB("Expected '}' to close block");
+    }
+    getNextToken(); // eat '}'
+    return std::make_unique<BlockAST>(std::move(Statements));
+}
+
 std::unique_ptr<PrototypeAST> Parser::parsePrototype() {
     if (CurrentToken_ != token_identifier) {
         return logger_.logErrorP("Expected function name in prototype");
@@ -158,31 +239,46 @@ std::unique_ptr<PrototypeAST> Parser::parsePrototype() {
         return logger_.logErrorP("Expected '(' in prototype");
     }
 
-    // Viper parameters are space-separated inside `(...)`, e.g. `function add(a b) a + b`.
+    // Viper parameters are comma-separated inside `(...)`, e.g. `fn add(a, b) { return a + b; }`.
     std::vector<std::string> ArgNames;
-    while (getNextToken() == token_identifier) {
-        ArgNames.push_back(lexer_.identifier());
-    }
-
+    getNextToken(); // eat '('
+    // Empty parameter lists `()` are valid.
     if (CurrentToken_ != ')') {
-        return logger_.logErrorP("Expected ')' in prototype");
+        while (true) {
+            if (CurrentToken_ != token_identifier) {
+                return logger_.logErrorP("Expected parameter name.");
+            }
+            ArgNames.push_back(lexer_.identifier());
+            getNextToken();
+            if (CurrentToken_ == ')') {
+                break;
+            }
+            if (CurrentToken_ != ',') {
+                return logger_.logErrorP("Expected a ',' or ')' in prototype.");
+            }
+            getNextToken(); // eat ','
+        }
     }
-
     getNextToken(); // eat ')'
     return std::make_unique<PrototypeAST>(FnName, std::move(ArgNames));
 }
 
 std::unique_ptr<FunctionAST> Parser::parseDefinition() {
-    getNextToken(); // eat 'function'
+    getNextToken(); // eat 'fn'
     auto Proto = parsePrototype();
     if (!Proto) {
         return nullptr;
     }
 
-    if (auto E = parseExpression()) {
-        return std::make_unique<FunctionAST>(std::move(Proto), std::move(E));
+    if (CurrentToken_ != '{') {
+        return logger_.logErrorF("Expected '{' in function definition");
     }
-    return nullptr;
+
+    auto Body = parseBlock();
+    if (!Body) {
+        return nullptr;
+    }
+    return std::make_unique<FunctionAST>(std::move(Proto), std::move(Body));
 }
 
 std::unique_ptr<FunctionAST> Parser::parseTopLevelExpression() {
@@ -190,7 +286,8 @@ std::unique_ptr<FunctionAST> Parser::parseTopLevelExpression() {
         // Wrap bare top-level expressions in a zero-arg anonymous function for codegen.
         auto Proto = std::make_unique<PrototypeAST>(
             "__anon_expr", std::vector<std::string>());
-        return std::make_unique<FunctionAST>(std::move(Proto), std::move(E));
+        return std::make_unique<FunctionAST>(
+            std::move(Proto), wrapExpressionAsBlock(std::move(E)));
     }
     return nullptr;
 }

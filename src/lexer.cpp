@@ -46,8 +46,10 @@ int Lexer::getTok() {
             IdentifierStr_ += static_cast<char>(LastChar_);
         }
 
-        if (IdentifierStr_ == "function") return token_function;
-        if (IdentifierStr_ == "extern")   return token_extern;
+        // Map reserved Viper keywords; all other identifiers fall through as variable/function names.
+        if (IdentifierStr_ == "fn") return token_function;
+        if (IdentifierStr_ == "extern") return token_extern;
+        if (IdentifierStr_ == "return") return token_return;
         return token_identifier;
     }
 

@@ -9,6 +9,7 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
+#include <llvm/IR/Instructions.h>
 
 namespace viper {
 
@@ -30,8 +31,9 @@ public:
     // Returns the IRBuilder cursor used to insert instructions into BasicBlocks.
     llvm::IRBuilder<>& builder() { return *builder_; }
 
-    // Symbol table mapping parameter/variable names in the current function to their SSA Value*.
-    std::map<std::string, llvm::Value*>& namedValues() { return namedValues_; }
+    // Symbol table mapping parameter and local variable names in the current function
+    // to their stack-allocated llvm::AllocaInst* slots.
+    std::map<std::string, llvm::AllocaInst*>& namedValues() { return namedValues_; }
 
     ErrorLogger& logger() { return logger_; }
 
@@ -45,7 +47,7 @@ private:
     std::unique_ptr<llvm::LLVMContext> context_;
     std::unique_ptr<llvm::Module> module_;
     std::unique_ptr<llvm::IRBuilder<>> builder_;
-    std::map<std::string, llvm::Value*> namedValues_;
+    std::map<std::string, llvm::AllocaInst*> namedValues_;
 };
 
 // Abstract base class for all expression AST nodes.
@@ -67,7 +69,7 @@ public:
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 
-// Variable reference node (e.g. a function parameter inside its body).
+// Variable reference node (e.g. a function parameter or local variable inside a body).
 class VariableExpressionAST : public ExpressionAST {
     std::string Name_;
 
@@ -112,7 +114,56 @@ public:
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 
-// Function signature (name + parameter names), used by both `extern` and `function`.
+// Abstract base class for all statement AST nodes (e.g. assignments, returns, blocks).
+class StatementAST {
+public:
+    virtual ~StatementAST() = default;
+
+    // Emits LLVM IR for this statement; returns true on success or false on error.
+    virtual bool codegen(CodegenContext& ctx) = 0;
+};
+
+// Variable assignment statement node (e.g. `x = expr`).
+class AssignmentStatementAST : public StatementAST {
+    std::string Name_;
+    std::unique_ptr<ExpressionAST> Value_;
+
+public:
+    AssignmentStatementAST(std::string Name, std::unique_ptr<ExpressionAST> Value)
+        : Name_(std::move(Name)), Value_(std::move(Value)) {}
+
+    const std::string& getName() const { return Name_; }
+    const ExpressionAST* getValueConst() const { return Value_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+};
+
+// Return statement node (e.g. `return expr`).
+class ReturnStatementAST : public StatementAST {
+    std::unique_ptr<ExpressionAST> Value_;
+
+public:
+    explicit ReturnStatementAST(std::unique_ptr<ExpressionAST> Value)
+        : Value_(std::move(Value)) {}
+
+    const ExpressionAST* getValueConst() const { return Value_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+};
+
+// Block statement node holding an ordered sequence of statements (e.g. a function body).
+class BlockAST : public StatementAST {
+    std::vector<std::unique_ptr<StatementAST>> Statements_;
+
+public:
+    explicit BlockAST(std::vector<std::unique_ptr<StatementAST>> Statements)
+        : Statements_(std::move(Statements)) {}
+
+    const std::vector<std::unique_ptr<StatementAST>>& getStatements() const {
+        return Statements_;
+    }
+    bool codegen(CodegenContext& ctx) override;
+};
+
+// Function signature (name + parameter names), used by both `extern` and `fn`.
 class PrototypeAST {
     std::string Name_;
     std::vector<std::string> Args_;
@@ -128,20 +179,20 @@ public:
     llvm::Function* codegen(CodegenContext& ctx);
 };
 
-// Complete function definition (prototype + single-expression body).
+// Complete function definition (prototype + block body).
 class FunctionAST {
     std::unique_ptr<PrototypeAST> Proto_;
-    std::unique_ptr<ExpressionAST> Body_;
+    std::unique_ptr<BlockAST> Body_;
 
 public:
     FunctionAST(std::unique_ptr<PrototypeAST> Proto,
-                std::unique_ptr<ExpressionAST> Body)
+                std::unique_ptr<BlockAST> Body)
         : Proto_(std::move(Proto)), Body_(std::move(Body)) {}
 
     PrototypeAST* getProto() const { return Proto_.get(); }
     const PrototypeAST* getProtoConst() const { return Proto_.get(); }
-    ExpressionAST* getBodyRaw() const { return Body_.get(); }
-    const ExpressionAST* getBodyConst() const { return Body_.get(); }
+    BlockAST* getBodyRaw() const { return Body_.get(); }
+    const BlockAST* getBodyConst() const { return Body_.get(); }
 
     // Emits the entry BasicBlock, generates the body IR, returns, and verifies the Function.
     llvm::Function* codegen(CodegenContext& ctx);

@@ -23,6 +23,8 @@ public:
     void setOperatorPrecedence(char op, int precedence);
 
     std::unique_ptr<ExpressionAST> parseExpression();
+    std::unique_ptr<StatementAST> parseStatement();
+    std::unique_ptr<BlockAST> parseBlock();
     std::unique_ptr<PrototypeAST> parsePrototype();
     std::unique_ptr<FunctionAST> parseDefinition();
     std::unique_ptr<FunctionAST> parseTopLevelExpression();
@@ -42,6 +44,8 @@ private:
     std::unique_ptr<ExpressionAST> parsePrimary();
     std::unique_ptr<ExpressionAST> parseBinaryOperationsRHS(
         int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS);
+    std::unique_ptr<StatementAST> parseReturnStatement();
+    std::unique_ptr<StatementAST> parseAssignmentStatement();
 
     // Parses each top-level construct, generates its LLVM IR, and prints it to out_.
     void handleDefinition();
