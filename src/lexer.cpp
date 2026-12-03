@@ -50,6 +50,7 @@ int Lexer::getTok() {
         if (IdentifierStr_ == "fn") return token_function;
         if (IdentifierStr_ == "extern") return token_extern;
         if (IdentifierStr_ == "return") return token_return;
+        if (IdentifierStr_ == "var") return token_var;
         return token_identifier;
     }
 

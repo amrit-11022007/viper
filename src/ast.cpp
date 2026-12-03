@@ -6,11 +6,57 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_ostream.h>
 
+#include <cmath>
+
 namespace viper {
+
+namespace {
+
+bool evaluateConstantExpression(const ExpressionAST& expression, double& value) {
+    if (const auto* number = dynamic_cast<const NumberExpressionAST*>(&expression)) {
+        value = number->getVal();
+        return true;
+    }
+
+    const auto* binary = dynamic_cast<const BinaryExpressionAST*>(&expression);
+    if (!binary) {
+        return false;
+    }
+
+    double lhs;
+    double rhs;
+    if (!evaluateConstantExpression(*binary->getLHSRaw(), lhs) ||
+        !evaluateConstantExpression(*binary->getRHSRaw(), rhs)) {
+        return false;
+    }
+
+    switch (binary->getOp()) {
+        case '+':
+            value = lhs + rhs;
+            return true;
+        case '-':
+            value = lhs - rhs;
+            return true;
+        case '*':
+            value = lhs * rhs;
+            return true;
+        case '/':
+            value = lhs / rhs;
+            return true;
+        case '<':
+            value = std::isnan(lhs) || std::isnan(rhs) || lhs < rhs ? 1.0 : 0.0;
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
 
 CodegenContext::CodegenContext(ErrorLogger& logger, const std::string& moduleName)
     : logger_(logger),
@@ -39,17 +85,22 @@ llvm::Value* NumberExpressionAST::codegen(CodegenContext& ctx) {
 llvm::Value* VariableExpressionAST::codegen(CodegenContext& ctx) {
     // Look up the variable's stack slot (`alloca`) in the current function's symbol table.
     auto it = ctx.namedValues().find(Name_);
-    if (it == ctx.namedValues().end()) {
-        std::string msg = "Unknown variable name: " + Name_;
-        return ctx.logger().logErrorV(msg.c_str());
+    if (it != ctx.namedValues().end()) {
+        return ctx.builder().CreateLoad(
+            llvm::Type::getDoubleTy(ctx.context()),
+            it->second,
+            Name_.c_str());
     }
 
-    // Load the current 64-bit double value from the variable's stack allocation.
-    return ctx.builder().CreateLoad(
-        llvm::Type::getDoubleTy(ctx.context()),
-        it->second,
-        Name_.c_str()
-    );
+    if (llvm::GlobalVariable* global = ctx.module().getGlobalVariable(Name_)) {
+        return ctx.builder().CreateLoad(
+            llvm::Type::getDoubleTy(ctx.context()),
+            global,
+            Name_.c_str());
+    }
+
+    std::string msg = "Unknown variable name: " + Name_;
+    return ctx.logger().logErrorV(msg.c_str());
 }
 
 llvm::Value* BinaryExpressionAST::codegen(CodegenContext& ctx) {
@@ -126,23 +177,71 @@ bool AssignmentStatementAST::codegen(CodegenContext& ctx) {
         return false;
     }
 
-    // Reuse an existing stack slot if the variable is already in scope (parameter or
-    // previously assigned local); otherwise allocate a new double slot on the stack.
+    // Prefer a local slot, then an existing global; otherwise create a new local.
     auto& namedValues = ctx.namedValues();
     auto it = namedValues.find(Name_);
-    llvm::AllocaInst* storage = nullptr;
-    if (it == namedValues.end()) {
-        storage = ctx.builder().CreateAlloca(
-            llvm::Type::getDoubleTy(ctx.context()),
-            nullptr,
-            Name_
-        );
-        namedValues[Name_] = storage;
-    } else {
-        storage = it->second;
+    if (it != namedValues.end()) {
+        ctx.builder().CreateStore(value, it->second);
+        return true;
     }
 
+    if (llvm::GlobalVariable* global = ctx.module().getGlobalVariable(Name_)) {
+        ctx.builder().CreateStore(value, global);
+        return true;
+    }
+
+    llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
+        llvm::Type::getDoubleTy(ctx.context()),
+        nullptr,
+        Name_);
     ctx.builder().CreateStore(value, storage);
+    namedValues[Name_] = storage;
+    return true;
+}
+
+bool VariableDeclarationAST::codegen(CodegenContext& ctx) {
+    auto& namedValues = ctx.namedValues();
+    if (namedValues.find(Name_) != namedValues.end()) {
+        std::string msg = "Variable '" + Name_ + "' is already declared";
+        ctx.logger().logError(msg.c_str());
+        return false;
+    }
+
+    llvm::Value* value = Initializer_->codegen(ctx);
+    if (!value) {
+        return false;
+    }
+
+    llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
+        llvm::Type::getDoubleTy(ctx.context()),
+        nullptr,
+        Name_);
+    ctx.builder().CreateStore(value, storage);
+    namedValues[Name_] = storage;
+    return true;
+}
+
+bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
+    if (ctx.module().getNamedValue(Name_)) {
+        std::string msg = "Variable '" + Name_ + "' is already declared";
+        ctx.logger().logError(msg.c_str());
+        return false;
+    }
+
+    double value;
+    if (!evaluateConstantExpression(*Initializer_, value)) {
+        ctx.logger().logError("Global variable initializer must be a constant expression");
+        return false;
+    }
+
+    auto* initializer = llvm::ConstantFP::get(ctx.context(), llvm::APFloat(value));
+    new llvm::GlobalVariable(
+        ctx.module(),
+        llvm::Type::getDoubleTy(ctx.context()),
+        false,
+        llvm::GlobalValue::ExternalLinkage,
+        initializer,
+        Name_);
     return true;
 }
 

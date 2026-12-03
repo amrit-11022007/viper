@@ -192,10 +192,35 @@ std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
     return std::make_unique<AssignmentStatementAST>(std::move(Name), std::move(Value));
 }
 
+std::unique_ptr<VariableDeclarationAST> Parser::parseVariableDeclaration() {
+    getNextToken(); // eat 'var'
+
+    if (CurrentToken_ != token_identifier) {
+        logger_.logError("Expected variable name after 'var'");
+        return nullptr;
+    }
+    std::string Name = lexer_.identifier();
+    getNextToken(); // eat variable name
+
+    if (CurrentToken_ != '=') {
+        logger_.logError("Expected '=' in variable declaration");
+        return nullptr;
+    }
+    getNextToken(); // eat '='
+
+    auto Initializer = parseExpression();
+    if (!Initializer) {
+        return nullptr;
+    }
+    return std::make_unique<VariableDeclarationAST>(std::move(Name), std::move(Initializer));
+}
+
 std::unique_ptr<StatementAST> Parser::parseStatement() {
     switch (CurrentToken_) {
         case token_return:
             return parseReturnStatement();
+        case token_var:
+            return parseVariableDeclaration();
         case token_identifier:
             return parseAssignmentStatement();
         case '{':
@@ -326,6 +351,19 @@ void Parser::handleExtern() {
     }
 }
 
+void Parser::handleVariableDeclaration() {
+    if (auto Decl = parseVariableDeclaration()) {
+        if (Decl->codegenGlobal(codegen_)) {
+            std::string ir;
+            llvm::raw_string_ostream os(ir);
+            codegen_.module().getGlobalVariable(Decl->getName())->print(os);
+            std::fprintf(out_, "Read variable declaration:\n%s\n", ir.c_str());
+        }
+    } else {
+        getNextToken();
+    }
+}
+
 void Parser::handleTopLevelExpression() {
     if (auto FnAST = parseTopLevelExpression()) {
         if (auto* FnIR = FnAST->codegen(codegen_)) {
@@ -370,6 +408,9 @@ void Parser::mainLoop(bool interactive) {
                 break;
             case token_extern:
                 handleExtern();
+                break;
+            case token_var:
+                handleVariableDeclaration();
                 break;
             default:
                 handleTopLevelExpression();

@@ -10,6 +10,7 @@ enum Token {
     token_identifier = -4,
     token_number     = -5,
     token_return     = -6, // 'return' keyword
+    token_var        = -7, // var keyword
 };
 
 } // namespace viper

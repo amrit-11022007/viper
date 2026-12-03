@@ -23,6 +23,17 @@ std::FILE* makeStringFile(const std::string& content) {
     return f;
 }
 
+std::string readStringFile(std::FILE* f) {
+    std::fflush(f);
+    std::fseek(f, 0, SEEK_END);
+    long size = std::ftell(f);
+    assert(size >= 0);
+    std::rewind(f);
+    std::string content(static_cast<std::size_t>(size), '\0');
+    assert(std::fread(content.data(), 1, content.size(), f) == content.size());
+    return content;
+}
+
 void testLexerTokens() {
     std::FILE* f = makeStringFile(
         "# comment line\n"
@@ -138,6 +149,11 @@ void testCodegenExternAndFunction() {
         "    x = x * 2;\n"
         "    return x;\n"
         "}\n"
+        "fn declared() {\n"
+        "    var x = 10;\n"
+        "    x = x + 0.5;\n"
+        "    return x;\n"
+        "}\n"
         "fn noop() {\n"
         "}\n");
     std::FILE* devNull = makeStringFile("");
@@ -154,6 +170,10 @@ void testCodegenExternAndFunction() {
     assert(ir.find("define double @answer()") != std::string::npos);
     assert(ir.find("ret double 4.200000e+01") != std::string::npos);
     assert(ir.find("define double @compute(double %a, double %b)") != std::string::npos);
+    assert(ir.find("define double @declared()") != std::string::npos);
+    assert(ir.find("alloca double, align 8") != std::string::npos);
+    assert(ir.find("store double 1.000000e+01") != std::string::npos);
+    assert(ir.find("fadd double") != std::string::npos);
     assert(ir.find("define double @noop()") != std::string::npos);
     assert(ir.find("ret double 0.000000e+00") != std::string::npos);
 
@@ -225,6 +245,27 @@ void testMultipleTopLevelExpressions() {
     std::fclose(devNull);
 }
 
+void testTopLevelVariableDeclaration() {
+    std::FILE* f = makeStringFile("var x = 10;\nx;\n");
+    std::FILE* out = makeStringFile("");
+    std::FILE* err = makeStringFile("");
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, out, err);
+
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+    assert(parser.codegen().dumpIR().find(
+        "@x = global double 1.000000e+01") != std::string::npos);
+
+    std::string output = readStringFile(out);
+    assert(output.find("Read variable declaration:") != std::string::npos);
+    assert(output.find("load double, ptr @x") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(out);
+    std::fclose(err);
+}
+
 void testParseAndCodegenErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -257,6 +298,7 @@ int main() {
     testCodegenExternAndFunction();
     testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
+    testTopLevelVariableDeclaration();
     testParseAndCodegenErrors();
     std::printf("All Viper tests passed.\n");
     return 0;

@@ -46,10 +46,12 @@ private:
         int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS);
     std::unique_ptr<StatementAST> parseReturnStatement();
     std::unique_ptr<StatementAST> parseAssignmentStatement();
+    std::unique_ptr<VariableDeclarationAST> parseVariableDeclaration();
 
     // Parses each top-level construct, generates its LLVM IR, and prints it to out_.
     void handleDefinition();
     void handleExtern();
+    void handleVariableDeclaration();
     void handleTopLevelExpression();
 
     Lexer& lexer_;

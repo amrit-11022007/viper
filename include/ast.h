@@ -137,6 +137,18 @@ public:
     bool codegen(CodegenContext& ctx) override;
 };
 
+//Variable declaration AST
+class VariableDeclarationAST : public StatementAST {
+    std::string Name_;
+    std::unique_ptr<ExpressionAST> Initializer_;
+public:
+    VariableDeclarationAST(std::string Name, std::unique_ptr<ExpressionAST> Initializer)
+        : Name_(Name), Initializer_(std::move(Initializer)) {}
+    const std::string& getName() const { return Name_; }
+    bool codegen(CodegenContext& ctx) override;
+    bool codegenGlobal(CodegenContext& ctx);
+};
+
 // Return statement node (e.g. `return expr`).
 class ReturnStatementAST : public StatementAST {
     std::unique_ptr<ExpressionAST> Value_;
