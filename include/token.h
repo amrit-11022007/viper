@@ -10,7 +10,19 @@ enum Token {
     token_identifier = -4,
     token_number     = -5,
     token_return     = -6, // 'return' keyword
-    token_var        = -7, // var keyword
+    token_var        = -7, // 'var' keyword
+    token_if         = -8, // 'if' keyword
+    token_else       = -9, // 'else' keyword
+};
+
+enum LogicalOperatorToken {
+    token_less_equal     = -40, // <=
+    token_greater_equal  = -41, // >=
+    token_equal          = -42, // ==
+    token_not_equal      = -43, // !=
+    token_logical_and    = -44, // &&
+    token_logical_or     = -45, // ||
+    token_spaceship      = -46, // <=>
 };
 
 } // namespace viper

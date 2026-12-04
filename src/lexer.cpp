@@ -51,6 +51,8 @@ int Lexer::getTok() {
         if (IdentifierStr_ == "extern") return token_extern;
         if (IdentifierStr_ == "return") return token_return;
         if (IdentifierStr_ == "var") return token_var;
+        if (IdentifierStr_ == "if") return token_if;
+        if (IdentifierStr_ == "else") return token_else;
         return token_identifier;
     }
 
@@ -76,9 +78,36 @@ int Lexer::getTok() {
         return token_number;
     }
 
-    // Any other character is returned directly as its ASCII token code.
+    // Multi-character comparison and logical operators.
     int ThisChar = LastChar_;
     LastChar_ = std::getc(in_);
+
+    if (ThisChar == '<' && LastChar_ == '=') {
+        LastChar_ = std::getc(in_);
+        return token_less_equal;
+    }
+    if (ThisChar == '>' && LastChar_ == '=') {
+        LastChar_ = std::getc(in_);
+        return token_greater_equal;
+    }
+    if (ThisChar == '=' && LastChar_ == '=') {
+        LastChar_ = std::getc(in_);
+        return token_equal;
+    }
+    if (ThisChar == '!' && LastChar_ == '=') {
+        LastChar_ = std::getc(in_);
+        return token_not_equal;
+    }
+    if (ThisChar == '&' && LastChar_ == '&') {
+        LastChar_ = std::getc(in_);
+        return token_logical_and;
+    }
+    if (ThisChar == '|' && LastChar_ == '|') {
+        LastChar_ = std::getc(in_);
+        return token_logical_or;
+    }
+
+    // Any other character is returned directly as its ASCII token code.
     return ThisChar;
 }
 

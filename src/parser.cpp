@@ -23,11 +23,19 @@ Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut)
       codegen_(logger_),
       out_(out),
       BinopPrecedence_{
+          {token_logical_or, 4},
+          {token_logical_and, 6},
+          {token_equal, 8},
+          {token_not_equal, 8},
           {'<', 10},
+          {'>', 10},
+          {token_less_equal, 10},
+          {token_greater_equal, 10},
           {'+', 20},
           {'-', 20},
           {'*', 40},
           {'/', 40},
+          {'%', 40},
       } {}
 
 int Parser::getNextToken() {
@@ -36,18 +44,14 @@ int Parser::getNextToken() {
 }
 
 int Parser::getTokenPrecedence() const {
-    if (CurrentToken_ < 0 || CurrentToken_ > 127) {
-        return -1;
-    }
-
-    auto it = BinopPrecedence_.find(static_cast<char>(CurrentToken_));
+    auto it = BinopPrecedence_.find(CurrentToken_);
     if (it == BinopPrecedence_.end() || it->second <= 0) {
         return -1;
     }
     return it->second;
 }
 
-void Parser::setOperatorPrecedence(char op, int precedence) {
+void Parser::setOperatorPrecedence(int op, int precedence) {
     BinopPrecedence_[op] = precedence;
 }
 
@@ -118,8 +122,21 @@ std::unique_ptr<ExpressionAST> Parser::parsePrimary() {
     }
 }
 
+std::unique_ptr<ExpressionAST> Parser::parseUnary() {
+    if (CurrentToken_ == '!') {
+        int Op = CurrentToken_;
+        getNextToken(); // eat '!'
+        auto Operand = parseUnary();
+        if (!Operand) {
+            return nullptr;
+        }
+        return std::make_unique<UnaryExpressionAST>(Op, std::move(Operand));
+    }
+    return parsePrimary();
+}
+
 std::unique_ptr<ExpressionAST> Parser::parseExpression() {
-    auto LHS = parsePrimary();
+    auto LHS = parseUnary();
     if (!LHS) {
         return nullptr;
     }
@@ -138,7 +155,7 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
         int BinOp = CurrentToken_;
         getNextToken();
 
-        auto RHS = parsePrimary();
+        auto RHS = parseUnary();
         if (!RHS) {
             return nullptr;
         }
@@ -152,8 +169,13 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
             }
         }
 
-        LHS = std::make_unique<BinaryExpressionAST>(
-            static_cast<char>(BinOp), std::move(LHS), std::move(RHS));
+        if (BinOp == token_logical_and || BinOp == token_logical_or) {
+            LHS = std::make_unique<LogicalExpressionAST>(
+                BinOp, std::move(LHS), std::move(RHS));
+        } else {
+            LHS = std::make_unique<BinaryExpressionAST>(
+                BinOp, std::move(LHS), std::move(RHS));
+        }
     }
 }
 
@@ -215,12 +237,50 @@ std::unique_ptr<VariableDeclarationAST> Parser::parseVariableDeclaration() {
     return std::make_unique<VariableDeclarationAST>(std::move(Name), std::move(Initializer));
 }
 
+std::unique_ptr<StatementAST> Parser::parseIfStatement() {
+    getNextToken(); // eat 'if'
+
+    if (CurrentToken_ != '(') {
+        return logger_.logErrorS("Expected '(' after 'if'");
+    }
+    getNextToken(); // eat '('
+
+    auto Condition = parseExpression();
+    if (!Condition) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != ')') {
+        return logger_.logErrorS("Expected ')' after if condition");
+    }
+    getNextToken(); // eat ')'
+
+    auto Then = parseStatement();
+    if (!Then) {
+        return nullptr;
+    }
+
+    std::unique_ptr<StatementAST> Else;
+    if (CurrentToken_ == token_else) {
+        getNextToken(); // eat 'else'
+        Else = parseStatement();
+        if (!Else) {
+            return nullptr;
+        }
+    }
+
+    return std::make_unique<IfStatementAST>(
+        std::move(Condition), std::move(Then), std::move(Else));
+}
+
 std::unique_ptr<StatementAST> Parser::parseStatement() {
     switch (CurrentToken_) {
         case token_return:
             return parseReturnStatement();
         case token_var:
             return parseVariableDeclaration();
+        case token_if:
+            return parseIfStatement();
         case token_identifier:
             return parseAssignmentStatement();
         case '{':

@@ -20,7 +20,7 @@ public:
     int getNextToken();
 
     int getTokenPrecedence() const;
-    void setOperatorPrecedence(char op, int precedence);
+    void setOperatorPrecedence(int op, int precedence);
 
     std::unique_ptr<ExpressionAST> parseExpression();
     std::unique_ptr<StatementAST> parseStatement();
@@ -42,10 +42,12 @@ private:
     std::unique_ptr<ExpressionAST> parseParentExpression();
     std::unique_ptr<ExpressionAST> parseIdentifierExpression();
     std::unique_ptr<ExpressionAST> parsePrimary();
+    std::unique_ptr<ExpressionAST> parseUnary();
     std::unique_ptr<ExpressionAST> parseBinaryOperationsRHS(
         int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS);
     std::unique_ptr<StatementAST> parseReturnStatement();
     std::unique_ptr<StatementAST> parseAssignmentStatement();
+    std::unique_ptr<StatementAST> parseIfStatement();
     std::unique_ptr<VariableDeclarationAST> parseVariableDeclaration();
 
     // Parses each top-level construct, generates its LLVM IR, and prints it to out_.
@@ -59,7 +61,7 @@ private:
     CodegenContext codegen_;
     std::FILE* out_;
     int CurrentToken_ = 0; // Current lookahead token; 0 means unprimed.
-    std::map<char, int> BinopPrecedence_;
+    std::map<int, int> BinopPrecedence_;
 };
 
 } // namespace viper

@@ -81,21 +81,49 @@ public:
 
 // Binary operator node (e.g. a + b, a < b).
 class BinaryExpressionAST : public ExpressionAST {
-    char Op_;
+    int Op_;
     std::unique_ptr<ExpressionAST> LHS_;
     std::unique_ptr<ExpressionAST> RHS_;
 
 public:
-    BinaryExpressionAST(char Op,
-                        std::unique_ptr<ExpressionAST> LHS,
-                        std::unique_ptr<ExpressionAST> RHS)
+    BinaryExpressionAST(int Op, std::unique_ptr<ExpressionAST> LHS, std::unique_ptr<ExpressionAST> RHS)
         : Op_(Op), LHS_(std::move(LHS)), RHS_(std::move(RHS)) {}
 
     const std::unique_ptr<ExpressionAST>& getLHS() const { return LHS_; }
     ExpressionAST* getLHSRaw() const { return LHS_.get(); }
     const std::unique_ptr<ExpressionAST>& getRHS() const { return RHS_; }
     ExpressionAST* getRHSRaw() const { return RHS_.get(); }
-    char getOp() const { return Op_; }
+    int getOp() const { return Op_; }
+    llvm::Value* codegen(CodegenContext& ctx) override;
+};
+
+// Unary operator node (e.g. !x).
+class UnaryExpressionAST : public ExpressionAST {
+    int Op_;
+    std::unique_ptr<ExpressionAST> Operand_;
+
+public:
+    UnaryExpressionAST(int Op, std::unique_ptr<ExpressionAST> Operand)
+        : Op_(Op), Operand_(std::move(Operand)) {}
+
+    int getOp() const { return Op_; }
+    const ExpressionAST* getOperandConst() const { return Operand_.get(); }
+    llvm::Value* codegen(CodegenContext& ctx) override;
+};
+
+// Short-circuiting logical operator node (e.g. a && b, a || b).
+class LogicalExpressionAST : public ExpressionAST {
+    int Op_;
+    std::unique_ptr<ExpressionAST> LHS_;
+    std::unique_ptr<ExpressionAST> RHS_;
+
+public:
+    LogicalExpressionAST(int Op, std::unique_ptr<ExpressionAST> LHS, std::unique_ptr<ExpressionAST> RHS)
+        : Op_(Op), LHS_(std::move(LHS)), RHS_(std::move(RHS)) {}
+
+    int getOp() const { return Op_; }
+    const ExpressionAST* getLHSRaw() const { return LHS_.get(); }
+    const ExpressionAST* getRHSRaw() const { return RHS_.get(); }
     llvm::Value* codegen(CodegenContext& ctx) override;
 };
 
@@ -149,7 +177,7 @@ public:
     bool codegenGlobal(CodegenContext& ctx);
 };
 
-// Return statement node (e.g. `return expr`).
+// Return statement node (e.g. `return expr;`).
 class ReturnStatementAST : public StatementAST {
     std::unique_ptr<ExpressionAST> Value_;
 
@@ -158,6 +186,26 @@ public:
         : Value_(std::move(Value)) {}
 
     const ExpressionAST* getValueConst() const { return Value_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+};
+
+// Conditional statement node (e.g. `if (cond) { ... } else if (...) { ... } else { ... }`).
+class IfStatementAST : public StatementAST {
+    std::unique_ptr<ExpressionAST> Condition_;
+    std::unique_ptr<StatementAST> Then_;
+    std::unique_ptr<StatementAST> Else_;
+
+public:
+    IfStatementAST(std::unique_ptr<ExpressionAST> Condition,
+                   std::unique_ptr<StatementAST> Then,
+                   std::unique_ptr<StatementAST> Else = nullptr)
+        : Condition_(std::move(Condition)),
+          Then_(std::move(Then)),
+          Else_(std::move(Else)) {}
+
+    const ExpressionAST* getConditionConst() const { return Condition_.get(); }
+    const StatementAST* getThenConst() const { return Then_.get(); }
+    const StatementAST* getElseConst() const { return Else_.get(); }
     bool codegen(CodegenContext& ctx) override;
 };
 

@@ -1,5 +1,6 @@
 #include "ast.h"
 #include "utils.h"
+#include "lexer.h"
 
 #include <llvm/ADT/APFloat.h>
 #include <llvm/IR/BasicBlock.h>
@@ -17,10 +18,65 @@ namespace viper {
 
 namespace {
 
+// Restores CodegenContext::namedValues() when leaving a lexical block or branch.
+class ScopeGuard {
+    std::map<std::string, llvm::AllocaInst*>& namedValues_;
+    std::map<std::string, llvm::AllocaInst*> saved_;
+
+public:
+    explicit ScopeGuard(CodegenContext& ctx)
+        : namedValues_(ctx.namedValues()), saved_(ctx.namedValues()) {}
+    ~ScopeGuard() { namedValues_ = std::move(saved_); }
+};
+
 bool evaluateConstantExpression(const ExpressionAST& expression, double& value) {
     if (const auto* number = dynamic_cast<const NumberExpressionAST*>(&expression)) {
         value = number->getVal();
         return true;
+    }
+
+    if (const auto* unary = dynamic_cast<const UnaryExpressionAST*>(&expression)) {
+        double operand;
+        if (!evaluateConstantExpression(*unary->getOperandConst(), operand)) {
+            return false;
+        }
+        if (unary->getOp() == '!') {
+            value = (operand == 0.0) ? 1.0 : 0.0;
+            return true;
+        }
+        return false;
+    }
+
+    if (const auto* logical = dynamic_cast<const LogicalExpressionAST*>(&expression)) {
+        double lhs;
+        if (!evaluateConstantExpression(*logical->getLHSRaw(), lhs)) {
+            return false;
+        }
+        if (logical->getOp() == token_logical_and) {
+            if (lhs == 0.0) {
+                value = 0.0;
+                return true;
+            }
+            double rhs;
+            if (!evaluateConstantExpression(*logical->getRHSRaw(), rhs)) {
+                return false;
+            }
+            value = (rhs != 0.0) ? 1.0 : 0.0;
+            return true;
+        }
+        if (logical->getOp() == token_logical_or) {
+            if (lhs != 0.0) {
+                value = 1.0;
+                return true;
+            }
+            double rhs;
+            if (!evaluateConstantExpression(*logical->getRHSRaw(), rhs)) {
+                return false;
+            }
+            value = (rhs != 0.0) ? 1.0 : 0.0;
+            return true;
+        }
+        return false;
     }
 
     const auto* binary = dynamic_cast<const BinaryExpressionAST*>(&expression);
@@ -48,8 +104,26 @@ bool evaluateConstantExpression(const ExpressionAST& expression, double& value) 
         case '/':
             value = lhs / rhs;
             return true;
+        case '%':
+            value = std::fmod(lhs, rhs);
+            return true;
         case '<':
             value = std::isnan(lhs) || std::isnan(rhs) || lhs < rhs ? 1.0 : 0.0;
+            return true;
+        case '>':
+            value = (lhs > rhs) ? 1.0 : 0.0;
+            return true;
+        case token_less_equal:
+            value = (lhs <= rhs) ? 1.0 : 0.0;
+            return true;
+        case token_greater_equal:
+            value = (lhs >= rhs) ? 1.0 : 0.0;
+            return true;
+        case token_equal:
+            value = (lhs == rhs) ? 1.0 : 0.0;
+            return true;
+        case token_not_equal:
+            value = (lhs != rhs) ? 1.0 : 0.0;
             return true;
         default:
             return false;
@@ -111,6 +185,14 @@ llvm::Value* BinaryExpressionAST::codegen(CodegenContext& ctx) {
         return nullptr;
     }
 
+    auto emitCmp = [&](llvm::CmpInst::Predicate pred) -> llvm::Value* {
+        // Because Viper has only one runtime type (64-bit double), convert the i1 comparison
+        // result into 0.0 or 1.0 using an unsigned integer-to-floating-point cast (uitofp).
+        llvm::Value* cmp = ctx.builder().CreateFCmp(pred, L, R, "cmptmp");
+        return ctx.builder().CreateUIToFP(
+            cmp, llvm::Type::getDoubleTy(ctx.context()), "booltmp");
+    };
+
     // The trailing name hints ("addtmp", etc.) are optional SSA register names in the
     // generated IR; LLVM automatically appends numeric suffixes if a name repeats.
     // Note: if both L and R are ConstantFP, IRBuilder automatically constant-folds the
@@ -124,20 +206,101 @@ llvm::Value* BinaryExpressionAST::codegen(CodegenContext& ctx) {
             return ctx.builder().CreateFMul(L, R, "multmp");
         case '/':
             return ctx.builder().CreateFDiv(L, R, "divtmp");
-        case '<': {
-            // FCmpULT performs an unordered less-than comparison on doubles and returns a
-            // 1-bit integer (i1). "Unordered" means it also evaluates true if either side is NaN.
-            L = ctx.builder().CreateFCmpULT(L, R, "cmptmp");
-            // Because Viper has only one runtime type (64-bit double), convert the i1 boolean
-            // into 0.0 or 1.0 using an unsigned integer-to-floating-point cast (uitofp).
-            return ctx.builder().CreateUIToFP(
-                L, llvm::Type::getDoubleTy(ctx.context()), "booltmp");
-        }
+        case '%':
+            return ctx.builder().CreateFRem(L, R, "modtmp");
+        case '<':
+            // FCmpULT performs an unordered less-than comparison on doubles.
+            return emitCmp(llvm::CmpInst::FCMP_ULT);
+        case '>':
+            return emitCmp(llvm::CmpInst::FCMP_OGT);
+        case token_less_equal:
+            return emitCmp(llvm::CmpInst::FCMP_OLE);
+        case token_greater_equal:
+            return emitCmp(llvm::CmpInst::FCMP_OGE);
+        case token_equal:
+            return emitCmp(llvm::CmpInst::FCMP_OEQ);
+        case token_not_equal:
+            return emitCmp(llvm::CmpInst::FCMP_ONE);
         default: {
-            std::string msg = std::string("Invalid binary operator: ") + Op_;
+            std::string msg = std::string("Invalid binary operator: ") + std::to_string(Op_);
             return ctx.logger().logErrorV(msg.c_str());
         }
     }
+}
+
+llvm::Value* UnaryExpressionAST::codegen(CodegenContext& ctx) {
+    llvm::Value* OperandV = Operand_->codegen(ctx);
+    if (!OperandV) {
+        return nullptr;
+    }
+
+    switch (Op_) {
+        case '!': {
+            llvm::Value* Zero = llvm::ConstantFP::get(ctx.context(), llvm::APFloat(0.0));
+            llvm::Value* IsZero = ctx.builder().CreateFCmpOEQ(OperandV, Zero, "nottmp");
+            return ctx.builder().CreateUIToFP(
+                IsZero, llvm::Type::getDoubleTy(ctx.context()), "booltmp");
+        }
+        default: {
+            std::string msg = std::string("Invalid unary operator: ") + std::to_string(Op_);
+            return ctx.logger().logErrorV(msg.c_str());
+        }
+    }
+}
+
+llvm::Value* LogicalExpressionAST::codegen(CodegenContext& ctx) {
+    auto& Builder = ctx.builder();
+    auto& Context = ctx.context();
+
+    if (Op_ != token_logical_and && Op_ != token_logical_or) {
+        std::string msg = "Invalid logical operator: " + std::to_string(Op_);
+        return ctx.logger().logErrorV(msg.c_str());
+    }
+
+    llvm::Value* L = LHS_->codegen(ctx);
+    if (!L) {
+        return nullptr;
+    }
+
+    llvm::Value* Zero = llvm::ConstantFP::get(Context, llvm::APFloat(0.0));
+    llvm::Value* LCond = Builder.CreateFCmpONE(L, Zero, "tobool");
+
+    llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
+    llvm::BasicBlock* LHSBlock = Builder.GetInsertBlock();
+
+    const bool isAnd = (Op_ == token_logical_and);
+    llvm::BasicBlock* RHSBB = llvm::BasicBlock::Create(
+        Context, isAnd ? "and.rhs" : "or.rhs", TheFunction);
+    llvm::BasicBlock* MergeBB = llvm::BasicBlock::Create(
+        Context, isAnd ? "and.end" : "or.end", TheFunction);
+
+    if (isAnd) {
+        Builder.CreateCondBr(LCond, RHSBB, MergeBB);
+    } else {
+        Builder.CreateCondBr(LCond, MergeBB, RHSBB);
+    }
+
+    Builder.SetInsertPoint(RHSBB);
+    llvm::Value* R = RHS_->codegen(ctx);
+    if (!R) {
+        return nullptr;
+    }
+    llvm::Value* RCond = Builder.CreateFCmpONE(R, Zero, "tobool");
+    llvm::Value* RBool = Builder.CreateUIToFP(
+        RCond, llvm::Type::getDoubleTy(Context), "booltmp");
+    llvm::BasicBlock* RHSFinalBlock = Builder.GetInsertBlock();
+    Builder.CreateBr(MergeBB);
+
+    MergeBB->moveAfter(RHSFinalBlock);
+    Builder.SetInsertPoint(MergeBB);
+    llvm::PHINode* PN = Builder.CreatePHI(
+        llvm::Type::getDoubleTy(Context), 2, isAnd ? "andtmp" : "ortmp");
+
+    llvm::Value* ShortCircuitVal = llvm::ConstantFP::get(
+        Context, llvm::APFloat(isAnd ? 0.0 : 1.0));
+    PN->addIncoming(ShortCircuitVal, LHSBlock);
+    PN->addIncoming(RBool, RHSFinalBlock);
+    return PN;
 }
 
 llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
@@ -255,7 +418,72 @@ bool ReturnStatementAST::codegen(CodegenContext& ctx) {
     return true;
 }
 
+bool IfStatementAST::codegen(CodegenContext& ctx) {
+    auto& Builder = ctx.builder();
+    auto& Context = ctx.context();
+
+    llvm::Value* CondV = Condition_->codegen(ctx);
+    if (!CondV) {
+        return false;
+    }
+
+    CondV = Builder.CreateFCmpONE(
+        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "ifcond");
+
+    llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
+
+    llvm::BasicBlock* ThenBB = llvm::BasicBlock::Create(Context, "if.then", TheFunction);
+    llvm::BasicBlock* ElseBB = Else_ ? llvm::BasicBlock::Create(Context, "if.else", TheFunction) : nullptr;
+    // When there is no `else`, the false edge always targets `if.end`. When `else` exists,
+    // defer creating `if.end` until we know at least one branch falls through.
+    llvm::BasicBlock* MergeBB = Else_ ? nullptr : llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+
+    Builder.CreateCondBr(CondV, ThenBB, Else_ ? ElseBB : MergeBB);
+
+    Builder.SetInsertPoint(ThenBB);
+    {
+        ScopeGuard branchScope(ctx);
+        if (!Then_->codegen(ctx)) {
+            return false;
+        }
+    }
+    const bool thenTerminated = Builder.GetInsertBlock()->hasTerminator();
+    if (!thenTerminated) {
+        if (!MergeBB) {
+            MergeBB = llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+        }
+        Builder.CreateBr(MergeBB);
+    }
+
+    bool elseTerminated = false;
+    if (Else_) {
+        ElseBB->moveAfter(Builder.GetInsertBlock());
+        Builder.SetInsertPoint(ElseBB);
+        {
+            ScopeGuard branchScope(ctx);
+            if (!Else_->codegen(ctx)) {
+                return false;
+            }
+        }
+        elseTerminated = Builder.GetInsertBlock()->hasTerminator();
+        if (!elseTerminated) {
+            if (!MergeBB) {
+                MergeBB = llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+            }
+            Builder.CreateBr(MergeBB);
+        }
+    }
+
+    if (!thenTerminated || !elseTerminated) {
+        MergeBB->moveAfter(Builder.GetInsertBlock());
+        Builder.SetInsertPoint(MergeBB);
+    }
+
+    return true;
+}
+
 bool BlockAST::codegen(CodegenContext& ctx) {
+    ScopeGuard blockScope(ctx);
     for (const auto& Statement : Statements_) {
         // Every LLVM BasicBlock must end with at most one terminator instruction (`ret`, `br`,
         // etc.), so any statement emitted after a `return` in the same block is unreachable.

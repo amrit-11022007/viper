@@ -77,6 +77,44 @@ void testLexerTokens() {
     assert(lexer.getTok() == viper::token_eof);
 
     std::fclose(f);
+
+    std::FILE* fOps = makeStringFile(
+        "if (a <= b && c >= d || !(e == f) && g != h) { return 1; } else { return 0; }\n");
+    viper::Lexer opLexer(fOps);
+    assert(opLexer.getTok() == viper::token_if);
+    assert(opLexer.getTok() == '(');
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_less_equal);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_logical_and);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_greater_equal);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_logical_or);
+    assert(opLexer.getTok() == '!');
+    assert(opLexer.getTok() == '(');
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_equal);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == ')');
+    assert(opLexer.getTok() == viper::token_logical_and);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == viper::token_not_equal);
+    assert(opLexer.getTok() == viper::token_identifier);
+    assert(opLexer.getTok() == ')');
+    assert(opLexer.getTok() == '{');
+    assert(opLexer.getTok() == viper::token_return);
+    assert(opLexer.getTok() == viper::token_number);
+    assert(opLexer.getTok() == ';');
+    assert(opLexer.getTok() == '}');
+    assert(opLexer.getTok() == viper::token_else);
+    assert(opLexer.getTok() == '{');
+    assert(opLexer.getTok() == viper::token_return);
+    assert(opLexer.getTok() == viper::token_number);
+    assert(opLexer.getTok() == ';');
+    assert(opLexer.getTok() == '}');
+    assert(opLexer.getTok() == viper::token_eof);
+    std::fclose(fOps);
 }
 
 void testParserPrecedenceAndAst() {
@@ -266,6 +304,147 @@ void testTopLevelVariableDeclaration() {
     std::fclose(err);
 }
 
+void testLogicalAndComparisonOperators() {
+    std::FILE* devNull = makeStringFile("");
+
+    // Verify precedence: ! > arithmetic > relational > equality > && > ||
+    std::FILE* fPrec = makeStringFile("!a && b + 1 <= c * 2 || d == e && f != g");
+    viper::Lexer lexPrec(fPrec);
+    viper::Parser parserPrec(lexPrec, devNull, devNull);
+    parserPrec.getNextToken();
+    auto fn = parserPrec.parseTopLevelExpression();
+    assert(fn != nullptr);
+    assert(parserPrec.errorCount() == 0);
+
+    auto* retStmt = dynamic_cast<const viper::ReturnStatementAST*>(
+        fn->getBodyConst()->getStatements()[0].get());
+    assert(retStmt != nullptr);
+    auto* rootOr = dynamic_cast<const viper::LogicalExpressionAST*>(retStmt->getValueConst());
+    assert(rootOr != nullptr);
+    assert(rootOr->getOp() == viper::token_logical_or);
+
+    auto* leftAnd = dynamic_cast<const viper::LogicalExpressionAST*>(rootOr->getLHSRaw());
+    assert(leftAnd != nullptr);
+    assert(leftAnd->getOp() == viper::token_logical_and);
+    auto* notA = dynamic_cast<const viper::UnaryExpressionAST*>(leftAnd->getLHSRaw());
+    assert(notA != nullptr);
+    assert(notA->getOp() == '!');
+    auto* leExpr = dynamic_cast<const viper::BinaryExpressionAST*>(leftAnd->getRHSRaw());
+    assert(leExpr != nullptr);
+    assert(leExpr->getOp() == viper::token_less_equal);
+
+    auto* rightAnd = dynamic_cast<const viper::LogicalExpressionAST*>(rootOr->getRHSRaw());
+    assert(rightAnd != nullptr);
+    assert(rightAnd->getOp() == viper::token_logical_and);
+    auto* eqExpr = dynamic_cast<const viper::BinaryExpressionAST*>(rightAnd->getLHSRaw());
+    assert(eqExpr != nullptr);
+    assert(eqExpr->getOp() == viper::token_equal);
+    auto* neqExpr = dynamic_cast<const viper::BinaryExpressionAST*>(rightAnd->getRHSRaw());
+    assert(neqExpr != nullptr);
+    assert(neqExpr->getOp() == viper::token_not_equal);
+
+    std::fclose(fPrec);
+
+    // Verify IR generation for comparisons, short-circuiting && / ||, !, %, and global const eval.
+    std::FILE* fIR = makeStringFile(
+        "var g_and = 1 && 0;\n"
+        "var g_or = 0 || 5;\n"
+        "var g_not = !0;\n"
+        "var g_cmp = 5 >= 5 && 4 != 3;\n"
+        "extern ping(x);\n"
+        "fn logic(a, b, c) {\n"
+        "    var m = a % 2;\n"
+        "    var cmp = (a > b) + (a <= b) + (b >= c) + (a == c) + (b != c);\n"
+        "    if (a > 0 && ping(b)) {\n"
+        "        return 1;\n"
+        "    }\n"
+        "    if (a == 0 || !c) {\n"
+        "        return cmp + m;\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n");
+    viper::Lexer lexIR(fIR);
+    viper::Parser parserIR(lexIR, devNull, devNull);
+    parserIR.mainLoop(false);
+    assert(parserIR.errorCount() == 0);
+
+    std::string ir = parserIR.codegen().dumpIR();
+    assert(ir.find("@g_and = global double 0.000000e+00") != std::string::npos);
+    assert(ir.find("@g_or = global double 1.000000e+00") != std::string::npos);
+    assert(ir.find("@g_not = global double 1.000000e+00") != std::string::npos);
+    assert(ir.find("@g_cmp = global double 1.000000e+00") != std::string::npos);
+    assert(ir.find("frem double") != std::string::npos);
+    assert(ir.find("fcmp ogt double") != std::string::npos);
+    assert(ir.find("fcmp ole double") != std::string::npos);
+    assert(ir.find("fcmp oge double") != std::string::npos);
+    assert(ir.find("fcmp oeq double") != std::string::npos);
+    assert(ir.find("fcmp one double") != std::string::npos);
+    assert(ir.find("and.rhs") != std::string::npos);
+    assert(ir.find("and.end") != std::string::npos);
+    assert(ir.find("or.rhs") != std::string::npos);
+    assert(ir.find("or.end") != std::string::npos);
+    assert(ir.find("phi double") != std::string::npos);
+
+    std::fclose(fIR);
+    std::fclose(devNull);
+}
+
+void testIfElseIfElse() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "fn classify(x) {\n"
+        "    if (x < 0) {\n"
+        "        return 0 - 1;\n"
+        "    } else if (x == 0) {\n"
+        "        return 0;\n"
+        "    } else {\n"
+        "        return 1;\n"
+        "    }\n"
+        "}\n"
+        "fn clamp(x, lo, hi) {\n"
+        "    var res = x;\n"
+        "    if (x < lo) {\n"
+        "        var tmp = lo;\n"
+        "        res = tmp;\n"
+        "    } else if (x > hi) {\n"
+        "        var tmp = hi;\n"
+        "        res = tmp;\n"
+        "    }\n"
+        "    return res;\n"
+        "}\n"
+        "fn singleStmt(a, b) {\n"
+        "    if (a > 0 && b > 0)\n"
+        "        return a + b;\n"
+        "    else if (a > 0)\n"
+        "        return a;\n"
+        "    else\n"
+        "        return 0;\n"
+        "}\n"
+        "fn onlyIf(x) {\n"
+        "    var res = 1;\n"
+        "    if (x > 10) {\n"
+        "        res = 2;\n"
+        "    }\n"
+        "    return res;\n"
+        "}\n");
+
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+
+    std::string ir = parser.codegen().dumpIR();
+    assert(ir.find("define double @classify(double %x)") != std::string::npos);
+    assert(ir.find("br i1 %ifcond, label %if.then, label %if.else") != std::string::npos);
+    assert(ir.find("define double @clamp(double %x, double %lo, double %hi)") != std::string::npos);
+    assert(ir.find("if.end:") != std::string::npos);
+    assert(ir.find("define double @singleStmt(double %a, double %b)") != std::string::npos);
+    assert(ir.find("define double @onlyIf(double %x)") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(devNull);
+}
+
 void testParseAndCodegenErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -277,6 +456,10 @@ void testParseAndCodegenErrors() {
         "fn dup(x) { return x; }\n"
         "fn dup(x) { return x + 1; }\n"
         "fn afterRet(x) { return x; y = 1; }\n"
+        "fn badIf(x) { if x > 0 { return 1; } }\n"
+        "fn badIfParen(x) { if (x > 0 { return 1; } }\n"
+        "fn strayElse(x) { else { return 1; } }\n"
+        "fn afterAllRet(x) { if (x > 0) { return 1; } else { return 2; } return 3; }\n"
         "unknownFn(1);\n"
         "dup(1, 2);\n");
     std::FILE* devNull = makeStringFile("");
@@ -284,7 +467,7 @@ void testParseAndCodegenErrors() {
     viper::Parser parser(lexer, devNull, devNull);
 
     parser.mainLoop(false);
-    assert(parser.errorCount() >= 10);
+    assert(parser.errorCount() >= 14);
 
     std::fclose(f);
     std::fclose(devNull);
@@ -299,6 +482,8 @@ int main() {
     testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
     testTopLevelVariableDeclaration();
+    testLogicalAndComparisonOperators();
+    testIfElseIfElse();
     testParseAndCodegenErrors();
     std::printf("All Viper tests passed.\n");
     return 0;
