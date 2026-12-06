@@ -13,6 +13,7 @@ enum Token {
     token_var        = -7, // 'var' keyword
     token_if         = -8, // 'if' keyword
     token_else       = -9, // 'else' keyword
+    token_while      = -10, // 'while' keyword
 };
 
 enum LogicalOperatorToken {

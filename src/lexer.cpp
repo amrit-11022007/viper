@@ -53,6 +53,7 @@ int Lexer::getTok() {
         if (IdentifierStr_ == "var") return token_var;
         if (IdentifierStr_ == "if") return token_if;
         if (IdentifierStr_ == "else") return token_else;
+        if (IdentifierStr_ == "while") return token_while;
         return token_identifier;
     }
 

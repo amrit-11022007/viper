@@ -209,6 +209,22 @@ public:
     bool codegen(CodegenContext& ctx) override;
 };
 
+// Loop statement node (e.g. `while (cond) { ... }`).
+class WhileStatementAST : public StatementAST {
+    std::unique_ptr<ExpressionAST> Condition_;
+    std::unique_ptr<StatementAST> Body_;
+
+public:
+    WhileStatementAST(std::unique_ptr<ExpressionAST> Condition,
+                      std::unique_ptr<StatementAST> Body)
+        : Condition_(std::move(Condition)),
+          Body_(std::move(Body)) {}
+
+    const ExpressionAST* getConditionConst() const { return Condition_.get(); }
+    const StatementAST* getBodyConst() const { return Body_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+};
+
 // Block statement node holding an ordered sequence of statements (e.g. a function body).
 class BlockAST : public StatementAST {
     std::vector<std::unique_ptr<StatementAST>> Statements_;

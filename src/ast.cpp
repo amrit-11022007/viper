@@ -482,6 +482,46 @@ bool IfStatementAST::codegen(CodegenContext& ctx) {
     return true;
 }
 
+bool WhileStatementAST::codegen(CodegenContext& ctx) {
+    auto& Builder = ctx.builder();
+    auto& Context = ctx.context();
+
+    llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
+
+    llvm::BasicBlock* CondBB = llvm::BasicBlock::Create(Context, "while.cond", TheFunction);
+    Builder.CreateBr(CondBB);
+
+    Builder.SetInsertPoint(CondBB);
+    llvm::Value* CondV = Condition_->codegen(ctx);
+    if (!CondV) {
+        return false;
+    }
+
+    CondV = Builder.CreateFCmpONE(
+        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "whilecond");
+
+    llvm::BasicBlock* BodyBB = llvm::BasicBlock::Create(Context, "while.body", TheFunction);
+    llvm::BasicBlock* EndBB = llvm::BasicBlock::Create(Context, "while.end", TheFunction);
+
+    Builder.CreateCondBr(CondV, BodyBB, EndBB);
+
+    Builder.SetInsertPoint(BodyBB);
+    {
+        ScopeGuard loopScope(ctx);
+        if (!Body_->codegen(ctx)) {
+            return false;
+        }
+    }
+
+    if (!Builder.GetInsertBlock()->hasTerminator()) {
+        Builder.CreateBr(CondBB);
+    }
+
+    EndBB->moveAfter(Builder.GetInsertBlock());
+    Builder.SetInsertPoint(EndBB);
+    return true;
+}
+
 bool BlockAST::codegen(CodegenContext& ctx) {
     ScopeGuard blockScope(ctx);
     for (const auto& Statement : Statements_) {

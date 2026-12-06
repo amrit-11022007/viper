@@ -273,14 +273,52 @@ std::unique_ptr<StatementAST> Parser::parseIfStatement() {
         std::move(Condition), std::move(Then), std::move(Else));
 }
 
+std::unique_ptr<StatementAST> Parser::parseWhileStatement() {
+    getNextToken(); // eat 'while'
+
+    if (CurrentToken_ != '(') {
+        return logger_.logErrorS("Expected '(' after 'while'");
+    }
+    getNextToken(); // eat '('
+
+    auto Condition = parseExpression();
+    if (!Condition) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != ')') {
+        return logger_.logErrorS("Expected ')' after while condition");
+    }
+    getNextToken(); // eat ')'
+
+    auto Body = parseStatement();
+    if (!Body) {
+        return nullptr;
+    }
+
+    return std::make_unique<WhileStatementAST>(
+        std::move(Condition), std::move(Body));
+}
+
 std::unique_ptr<StatementAST> Parser::parseStatement() {
     switch (CurrentToken_) {
         case token_return:
             return parseReturnStatement();
-        case token_var:
-            return parseVariableDeclaration();
+        case token_var: {
+            auto Decl = parseVariableDeclaration();
+            if (!Decl) {
+                return nullptr;
+            }
+            if (CurrentToken_ != ';') {
+                return logger_.logErrorS("Expected ';' after variable declaration");
+            }
+            getNextToken(); // eat ';'
+            return Decl;
+        }
         case token_if:
             return parseIfStatement();
+        case token_while:
+            return parseWhileStatement();
         case token_identifier:
             return parseAssignmentStatement();
         case '{':

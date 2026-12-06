@@ -48,6 +48,7 @@ private:
     std::unique_ptr<StatementAST> parseReturnStatement();
     std::unique_ptr<StatementAST> parseAssignmentStatement();
     std::unique_ptr<StatementAST> parseIfStatement();
+    std::unique_ptr<StatementAST> parseWhileStatement();
     std::unique_ptr<VariableDeclarationAST> parseVariableDeclaration();
 
     // Parses each top-level construct, generates its LLVM IR, and prints it to out_.

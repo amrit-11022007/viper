@@ -115,6 +115,25 @@ void testLexerTokens() {
     assert(opLexer.getTok() == '}');
     assert(opLexer.getTok() == viper::token_eof);
     std::fclose(fOps);
+
+    std::FILE* fWhile = makeStringFile("while (x > 0) { x = x - 1; }\n");
+    viper::Lexer whileLexer(fWhile);
+    assert(whileLexer.getTok() == viper::token_while);
+    assert(whileLexer.getTok() == '(');
+    assert(whileLexer.getTok() == viper::token_identifier);
+    assert(whileLexer.getTok() == '>');
+    assert(whileLexer.getTok() == viper::token_number);
+    assert(whileLexer.getTok() == ')');
+    assert(whileLexer.getTok() == '{');
+    assert(whileLexer.getTok() == viper::token_identifier);
+    assert(whileLexer.getTok() == '=');
+    assert(whileLexer.getTok() == viper::token_identifier);
+    assert(whileLexer.getTok() == '-');
+    assert(whileLexer.getTok() == viper::token_number);
+    assert(whileLexer.getTok() == ';');
+    assert(whileLexer.getTok() == '}');
+    assert(whileLexer.getTok() == viper::token_eof);
+    std::fclose(fWhile);
 }
 
 void testParserPrecedenceAndAst() {
@@ -445,6 +464,82 @@ void testIfElseIfElse() {
     std::fclose(devNull);
 }
 
+void testWhileLoop() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "fn sumTo(n) {\n"
+        "    var i = 1;\n"
+        "    var total = 0;\n"
+        "    while (i <= n) {\n"
+        "        var step = i;\n"
+        "        total = total + step;\n"
+        "        i = i + 1;\n"
+        "    }\n"
+        "    return total;\n"
+        "}\n"
+        "fn countdown(x) {\n"
+        "    while (x > 0)\n"
+        "        x = x - 1;\n"
+        "    return x;\n"
+        "}\n"
+        "fn logicWhile(a, b) {\n"
+        "    while (a > 0 && b > 0) {\n"
+        "        a = a - 1;\n"
+        "        b = b - 1;\n"
+        "    }\n"
+        "    return a + b;\n"
+        "}\n"
+        "fn nestedWhileAndIf(n) {\n"
+        "    var i = 0;\n"
+        "    var acc = 0;\n"
+        "    while (i < n) {\n"
+        "        var j = 0;\n"
+        "        while (j < i) {\n"
+        "            if (j % 2 == 0) {\n"
+        "                acc = acc + j;\n"
+        "            }\n"
+        "            j = j + 1;\n"
+        "        }\n"
+        "        i = i + 1;\n"
+        "    }\n"
+        "    return acc;\n"
+        "}\n"
+        "fn earlyReturnInWhile(x) {\n"
+        "    while (x > 0) {\n"
+        "        return x;\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n"
+        "fn sequentialScopedVars(n) {\n"
+        "    var i = 0;\n"
+        "    while (i < n) {\n"
+        "        var tmp = i * 2;\n"
+        "        i = i + 1;\n"
+        "    }\n"
+        "    var tmp = i;\n"
+        "    return tmp;\n"
+        "}\n");
+
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+
+    std::string ir = parser.codegen().dumpIR();
+    assert(ir.find("define double @sumTo(double %n)") != std::string::npos);
+    assert(ir.find("br label %while.cond") != std::string::npos);
+    assert(ir.find("br i1 %whilecond, label %while.body, label %while.end") != std::string::npos);
+    assert(ir.find("define double @countdown(double %x)") != std::string::npos);
+    assert(ir.find("define double @logicWhile(double %a, double %b)") != std::string::npos);
+    assert(ir.find("and.rhs") != std::string::npos);
+    assert(ir.find("define double @nestedWhileAndIf(double %n)") != std::string::npos);
+    assert(ir.find("define double @earlyReturnInWhile(double %x)") != std::string::npos);
+    assert(ir.find("define double @sequentialScopedVars(double %n)") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(devNull);
+}
+
 void testParseAndCodegenErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -460,6 +555,10 @@ void testParseAndCodegenErrors() {
         "fn badIfParen(x) { if (x > 0 { return 1; } }\n"
         "fn strayElse(x) { else { return 1; } }\n"
         "fn afterAllRet(x) { if (x > 0) { return 1; } else { return 2; } return 3; }\n"
+        "fn badWhile(x) { while x > 0 { return 1; } }\n"
+        "fn badWhileParen(x) { while (x > 0 { return 1; } }\n"
+        "fn badWhileBody(x) { while (x > 0) }\n"
+        "fn badWhileCond(x) { while (missing > 0) { return 1; } }\n"
         "unknownFn(1);\n"
         "dup(1, 2);\n");
     std::FILE* devNull = makeStringFile("");
@@ -467,7 +566,7 @@ void testParseAndCodegenErrors() {
     viper::Parser parser(lexer, devNull, devNull);
 
     parser.mainLoop(false);
-    assert(parser.errorCount() >= 14);
+    assert(parser.errorCount() >= 18);
 
     std::fclose(f);
     std::fclose(devNull);
@@ -484,6 +583,7 @@ int main() {
     testTopLevelVariableDeclaration();
     testLogicalAndComparisonOperators();
     testIfElseIfElse();
+    testWhileLoop();
     testParseAndCodegenErrors();
     std::printf("All Viper tests passed.\n");
     return 0;
