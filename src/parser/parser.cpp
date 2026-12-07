@@ -214,7 +214,10 @@ std::unique_ptr<StatementAST> Parser::parseReturnStatement() {
     return std::make_unique<ReturnStatementAST>(std::move(Expr));
 }
 
-std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
+std::unique_ptr<StatementAST> Parser::parseAssignmentStatement(bool requireSemicolon) {
+    if (CurrentToken_ != token_identifier) {
+        return logger_.logErrorS("Expected identifier in assignment statement");
+    }
     std::string Name = lexer_.identifier();
     getNextToken(); /* eat variable name */
 
@@ -228,14 +231,20 @@ std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
         return nullptr;
     }
 
-    if (CurrentToken_ != ';') {
-        return logger_.logErrorS("Expected ';' after assignment statement");
+    if (requireSemicolon) {
+        if (CurrentToken_ != ';') {
+            return logger_.logErrorS("Expected ';' after assignment statement");
+        }
+        getNextToken(); /* eat ';' */
     }
-    getNextToken(); /* eat ';' */
     return std::make_unique<AssignmentStatementAST>(std::move(Name), std::move(Value));
 }
 
 std::unique_ptr<VariableDeclarationAST> Parser::parseVariableDeclaration() {
+    if (CurrentToken_ != token_var) {
+        logger_.reportError("Expected 'var' in variable declaration");
+        return nullptr;
+    }
     getNextToken(); /* eat 'var' */
 
     if (CurrentToken_ != token_identifier) {
@@ -321,6 +330,113 @@ std::unique_ptr<StatementAST> Parser::parseWhileStatement() {
         std::move(Condition), std::move(Body));
 }
 
+std::unique_ptr<StatementAST> Parser::parseDoWhileStatement() {
+    getNextToken(); /* eat 'do' */
+
+    auto Body = parseStatement();
+    if (!Body) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != token_while) {
+        return logger_.logErrorS("Expected 'while' after 'do' body");
+    }
+    getNextToken(); /* eat 'while' */
+
+    if (CurrentToken_ != '(') {
+        return logger_.logErrorS("Expected '(' after 'while'");
+    }
+    getNextToken(); /* eat '(' */
+
+    auto Condition = parseExpression();
+    if (!Condition) {
+        return nullptr;
+    }
+
+    if (CurrentToken_ != ')') {
+        return logger_.logErrorS("Expected ')' after do-while condition");
+    }
+    getNextToken(); /* eat ')' */
+
+    if (CurrentToken_ != ';') {
+        return logger_.logErrorS("Expected ';' after do-while statement");
+    }
+    getNextToken(); /* eat ';' */
+
+    return std::make_unique<DoWhileStatementAST>(
+        std::move(Body), std::move(Condition));
+}
+
+std::unique_ptr<StatementAST> Parser::parseForStatement() {
+    getNextToken(); /* eat 'for' */
+
+    if (CurrentToken_ != '(') {
+        return logger_.logErrorS("Expected '(' after 'for'");
+    }
+    getNextToken(); /* eat '(' */
+
+    std::unique_ptr<StatementAST> Init;
+    if (CurrentToken_ == token_var) {
+        Init = parseVariableDeclaration();
+        if (!Init) {
+            return nullptr;
+        }
+    } else if (CurrentToken_ == token_identifier) {
+        Init = parseAssignmentStatement(/*requireSemicolon=*/false);
+        if (!Init) {
+            return nullptr;
+        }
+    } else if (CurrentToken_ != ';') {
+        return logger_.logErrorS(
+            "Expected variable declaration, assignment, or ';' in for initializer");
+    }
+
+    if (CurrentToken_ != ';') {
+        return logger_.logErrorS("Expected ';' after for initializer");
+    }
+    getNextToken(); /* eat ';' */
+
+    std::unique_ptr<ExpressionAST> Condition;
+    if (CurrentToken_ != ';') {
+        Condition = parseExpression();
+        if (!Condition) {
+            return nullptr;
+        }
+    }
+
+    if (CurrentToken_ != ';') {
+        return logger_.logErrorS("Expected ';' after for condition");
+    }
+    getNextToken(); /* eat ';' */
+
+    std::unique_ptr<StatementAST> Step;
+    if (CurrentToken_ != ')') {
+        if (CurrentToken_ != token_identifier) {
+            return logger_.logErrorS("Expected assignment or ')' in for step");
+        }
+        Step = parseAssignmentStatement(/*requireSemicolon=*/false);
+        if (!Step) {
+            return nullptr;
+        }
+    }
+
+    if (CurrentToken_ != ')') {
+        return logger_.logErrorS("Expected ')' after for clauses");
+    }
+    getNextToken(); /* eat ')' */
+
+    auto Body = parseStatement();
+    if (!Body) {
+        return nullptr;
+    }
+
+    return std::make_unique<ForStatementAST>(
+        std::move(Init),
+        std::move(Condition),
+        std::move(Step),
+        std::move(Body));
+}
+
 std::unique_ptr<StatementAST> Parser::parseStatement() {
     switch (CurrentToken_) {
         case token_return:
@@ -340,6 +456,10 @@ std::unique_ptr<StatementAST> Parser::parseStatement() {
             return parseIfStatement();
         case token_while:
             return parseWhileStatement();
+        case token_do:
+            return parseDoWhileStatement();
+        case token_for:
+            return parseForStatement();
         case token_identifier:
             return parseAssignmentStatement();
         case '{':
@@ -474,6 +594,10 @@ void Parser::handleExtern() {
 
 void Parser::handleVariableDeclaration() {
     if (auto Decl = parseVariableDeclaration()) {
+        if (CurrentToken_ != ';') {
+            logger_.reportError("Expected ';' after variable declaration");
+            return;
+        }
         if (Decl->codegenGlobal(codegen_)) {
             std::string ir;
             llvm::raw_string_ostream os(ir);

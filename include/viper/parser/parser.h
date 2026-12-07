@@ -58,9 +58,11 @@ private:
     std::unique_ptr<ExpressionAST> parseBinaryOperationsRHS(
         int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS);
     std::unique_ptr<StatementAST> parseReturnStatement();
-    std::unique_ptr<StatementAST> parseAssignmentStatement();
+    std::unique_ptr<StatementAST> parseAssignmentStatement(bool requireSemicolon = true);
     std::unique_ptr<StatementAST> parseIfStatement();
     std::unique_ptr<StatementAST> parseWhileStatement();
+    std::unique_ptr<StatementAST> parseDoWhileStatement();
+    std::unique_ptr<StatementAST> parseForStatement();
     std::unique_ptr<VariableDeclarationAST> parseVariableDeclaration();
 
     /*

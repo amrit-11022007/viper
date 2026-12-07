@@ -92,6 +92,68 @@ void testLogicalAndComparisonPrecedence() {
     std::fclose(devNull);
 }
 
+void testForAndDoWhileParsing() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "fn loops(n) {\n"
+        "    var total = 0;\n"
+        "    for (var i = 0; i < n; i = i + 1) {\n"
+        "        total = total + i;\n"
+        "    }\n"
+        "    var j = 0;\n"
+        "    for (j = 0; j < n; j = j + 1)\n"
+        "        total = total + j;\n"
+        "    for (; j > 0; j = j - 1) {\n"
+        "        total = total + 1;\n"
+        "    }\n"
+        "    do {\n"
+        "        total = total - 1;\n"
+        "    } while (total > 0);\n"
+        "    do total = total + 1; while (total < 3);\n"
+        "    return total;\n"
+        "}\n");
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.getNextToken();
+    auto fn = parser.parseDefinition();
+    assert(fn != nullptr);
+    assert(parser.errorCount() == 0);
+
+    const viper::BlockAST* body = fn->getBodyConst();
+    assert(body != nullptr);
+    assert(body->getStatements().size() == 8);
+
+    auto* forWithVar = dynamic_cast<const viper::ForStatementAST*>(
+        body->getStatements()[1].get());
+    assert(forWithVar != nullptr);
+    assert(dynamic_cast<const viper::VariableDeclarationAST*>(forWithVar->getInitConst()) != nullptr);
+    assert(forWithVar->getConditionConst() != nullptr);
+    assert(dynamic_cast<const viper::AssignmentStatementAST*>(forWithVar->getStepConst()) != nullptr);
+
+    auto* forWithAssign = dynamic_cast<const viper::ForStatementAST*>(
+        body->getStatements()[3].get());
+    assert(forWithAssign != nullptr);
+    assert(dynamic_cast<const viper::AssignmentStatementAST*>(forWithAssign->getInitConst()) != nullptr);
+
+    auto* forNoInit = dynamic_cast<const viper::ForStatementAST*>(
+        body->getStatements()[4].get());
+    assert(forNoInit != nullptr);
+    assert(forNoInit->getInitConst() == nullptr);
+
+    auto* doBlock = dynamic_cast<const viper::DoWhileStatementAST*>(
+        body->getStatements()[5].get());
+    assert(doBlock != nullptr);
+    assert(doBlock->getBodyConst() != nullptr);
+    assert(doBlock->getConditionConst() != nullptr);
+
+    auto* doSingle = dynamic_cast<const viper::DoWhileStatementAST*>(
+        body->getStatements()[6].get());
+    assert(doSingle != nullptr);
+
+    std::fclose(f);
+    std::fclose(devNull);
+}
+
 void testParserErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -104,13 +166,21 @@ void testParserErrors() {
         "fn strayElse(x) { else { return 1; } }\n"
         "fn badWhile(x) { while x > 0 { return 1; } }\n"
         "fn badWhileParen(x) { while (x > 0 { return 1; } }\n"
-        "fn badWhileBody(x) { while (x > 0) }\n");
+        "fn badWhileBody(x) { while (x > 0) }\n"
+        "fn badForParen(x) { for x = 0; x < 5; x = x + 1 { return 1; } }\n"
+        "fn badForInitSemi(x) { for (var i = 0 i < 5; i = i + 1) { return 1; } }\n"
+        "fn badForCondSemi(x) { for (var i = 0; i < 5 i = i + 1) { return 1; } }\n"
+        "fn badForStep(x) { for (var i = 0; i < 5; i + 1) { return 1; } }\n"
+        "fn badForCloseParen(x) { for (var i = 0; i < 5; i = i + 1 { return 1; } }\n"
+        "fn badDoNoWhile(x) { do { x = x - 1; } (x > 0); }\n"
+        "fn badDoParen(x) { do { x = x - 1; } while x > 0; }\n"
+        "fn badDoSemi(x) { do { x = x - 1; } while (x > 0) }\n");
     std::FILE* devNull = makeStringFile("");
     viper::Lexer lexer(f);
     viper::Parser parser(lexer, devNull, devNull);
 
     parser.mainLoop(false);
-    assert(parser.errorCount() >= 11);
+    assert(parser.errorCount() >= 19);
 
     std::fclose(f);
     std::fclose(devNull);
@@ -121,6 +191,7 @@ void testParserErrors() {
 int main() {
     testParserPrecedenceAndAst();
     testLogicalAndComparisonPrecedence();
+    testForAndDoWhileParsing();
     testParserErrors();
     std::printf("All Viper parser tests passed.\n");
     return 0;

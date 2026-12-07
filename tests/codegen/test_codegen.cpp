@@ -392,6 +392,119 @@ void testWhileLoop() {
     std::fclose(devNull);
 }
 
+void testForLoop() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "fn sumRange(n) {\n"
+        "    var total = 0;\n"
+        "    for (var i = 0; i < n; i = i + 1) {\n"
+        "        total = total + i;\n"
+        "    }\n"
+        "    for (var i = 1; i <= n; i = i + 1) {\n"
+        "        total = total + i;\n"
+        "    }\n"
+        "    return total;\n"
+        "}\n"
+        "fn reassignInitFor(n) {\n"
+        "    var i = 100;\n"
+        "    var acc = 0;\n"
+        "    for (i = 0; i < n; i = i + 1)\n"
+        "        acc = acc + i;\n"
+        "    return acc + i;\n"
+        "}\n"
+        "fn optionalClausesFor(n) {\n"
+        "    var i = 0;\n"
+        "    var sum = 0;\n"
+        "    for (; i < n; i = i + 1) {\n"
+        "        sum = sum + i;\n"
+        "    }\n"
+        "    for (var k = 0; k < n; ) {\n"
+        "        sum = sum + k;\n"
+        "        k = k + 1;\n"
+        "    }\n"
+        "    for (var m = 0; ; m = m + 1) {\n"
+        "        if (m >= n) {\n"
+        "            return sum + m;\n"
+        "        }\n"
+        "    }\n"
+        "    return sum;\n"
+        "}\n"
+        "fn nestedFor(n) {\n"
+        "    var acc = 0;\n"
+        "    for (var i = 0; i < n; i = i + 1) {\n"
+        "        for (var j = 0; j < i; j = j + 1) {\n"
+        "            acc = acc + 1;\n"
+        "        }\n"
+        "    }\n"
+        "    return acc;\n"
+        "}\n");
+
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+
+    std::string ir = parser.codegen().dumpIR();
+    assert(ir.find("define double @sumRange(double %n)") != std::string::npos);
+    assert(ir.find("for.cond:") != std::string::npos);
+    assert(ir.find("for.body:") != std::string::npos);
+    assert(ir.find("for.step:") != std::string::npos);
+    assert(ir.find("for.end:") != std::string::npos);
+    assert(ir.find("br i1 %forcond, label %for.body, label %for.end") != std::string::npos);
+    assert(ir.find("define double @reassignInitFor(double %n)") != std::string::npos);
+    assert(ir.find("define double @optionalClausesFor(double %n)") != std::string::npos);
+    assert(ir.find("define double @nestedFor(double %n)") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(devNull);
+}
+
+void testDoWhileLoop() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "fn doSum(n) {\n"
+        "    var i = 0;\n"
+        "    var total = 0;\n"
+        "    do {\n"
+        "        var tmp = i * 2;\n"
+        "        total = total + tmp;\n"
+        "        i = i + 1;\n"
+        "    } while (i < n);\n"
+        "    var tmp = total;\n"
+        "    return tmp;\n"
+        "}\n"
+        "fn doCountdown(x) {\n"
+        "    do\n"
+        "        x = x - 1;\n"
+        "    while (x > 0);\n"
+        "    return x;\n"
+        "}\n"
+        "fn earlyReturnDoWhile(x) {\n"
+        "    do {\n"
+        "        return x;\n"
+        "    } while (x > 0);\n"
+        "    return 0;\n"
+        "}\n");
+
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+
+    std::string ir = parser.codegen().dumpIR();
+    assert(ir.find("define double @doSum(double %n)") != std::string::npos);
+    assert(ir.find("br label %dowhile.body") != std::string::npos);
+    assert(ir.find("dowhile.body:") != std::string::npos);
+    assert(ir.find("dowhile.cond:") != std::string::npos);
+    assert(ir.find("dowhile.end:") != std::string::npos);
+    assert(ir.find("br i1 %dowhilecond, label %dowhile.body, label %dowhile.end") != std::string::npos);
+    assert(ir.find("define double @doCountdown(double %x)") != std::string::npos);
+    assert(ir.find("define double @earlyReturnDoWhile(double %x)") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(devNull);
+}
+
 void testParseAndCodegenErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -411,6 +524,11 @@ void testParseAndCodegenErrors() {
         "fn badWhileParen(x) { while (x > 0 { return 1; } }\n"
         "fn badWhileBody(x) { while (x > 0) }\n"
         "fn badWhileCond(x) { while (missing > 0) { return 1; } }\n"
+        "fn badForCond(x) { for (var i = 0; missing > 0; i = i + 1) { return 1; } }\n"
+        "fn badForRedecl(x) { for (var x = 0; x < 5; x = x + 1) { return 1; } }\n"
+        "fn badDoCond(x) { do { x = x - 1; } while (missing > 0); }\n"
+        "fn badDoSemi(x) { do { x = x - 1; } while (x > 0) }\n"
+        "var noSemi = 10 fn okAfterNoSemi() { return 1; }\n"
         "unknownFn(1);\n"
         "dup(1, 2);\n");
     std::FILE* devNull = makeStringFile("");
@@ -418,7 +536,7 @@ void testParseAndCodegenErrors() {
     viper::Parser parser(lexer, devNull, devNull);
 
     parser.mainLoop(false);
-    assert(parser.errorCount() >= 18);
+    assert(parser.errorCount() >= 23);
 
     std::fclose(f);
     std::fclose(devNull);
@@ -435,6 +553,8 @@ int main() {
     testLogicalAndComparisonIR();
     testIfElseIfElse();
     testWhileLoop();
+    testForLoop();
+    testDoWhileLoop();
     testParseAndCodegenErrors();
     std::printf("All Viper codegen tests passed.\n");
     return 0;

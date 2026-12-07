@@ -118,6 +118,48 @@ void testLexerTokens() {
     assert(whileLexer.getTok() == '}');
     assert(whileLexer.getTok() == viper::token_eof);
     std::fclose(fWhile);
+
+    std::FILE* fForDo = makeStringFile(
+        "for (var i = 0; i < 10; i = i + 1) { do { i = i + 1; } while (i < 5); }\n");
+    viper::Lexer forDoLexer(fForDo);
+    assert(forDoLexer.getTok() == viper::token_for);
+    assert(forDoLexer.getTok() == '(');
+    assert(forDoLexer.getTok() == viper::token_var);
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.identifier() == "i");
+    assert(forDoLexer.getTok() == '=');
+    assert(forDoLexer.getTok() == viper::token_number);
+    assert(forDoLexer.getTok() == ';');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '<');
+    assert(forDoLexer.getTok() == viper::token_number);
+    assert(forDoLexer.getTok() == ';');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '=');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '+');
+    assert(forDoLexer.getTok() == viper::token_number);
+    assert(forDoLexer.getTok() == ')');
+    assert(forDoLexer.getTok() == '{');
+    assert(forDoLexer.getTok() == viper::token_do);
+    assert(forDoLexer.getTok() == '{');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '=');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '+');
+    assert(forDoLexer.getTok() == viper::token_number);
+    assert(forDoLexer.getTok() == ';');
+    assert(forDoLexer.getTok() == '}');
+    assert(forDoLexer.getTok() == viper::token_while);
+    assert(forDoLexer.getTok() == '(');
+    assert(forDoLexer.getTok() == viper::token_identifier);
+    assert(forDoLexer.getTok() == '<');
+    assert(forDoLexer.getTok() == viper::token_number);
+    assert(forDoLexer.getTok() == ')');
+    assert(forDoLexer.getTok() == ';');
+    assert(forDoLexer.getTok() == '}');
+    assert(forDoLexer.getTok() == viper::token_eof);
+    std::fclose(fForDo);
 }
 
 } // namespace

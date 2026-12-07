@@ -16,7 +16,9 @@ enum Token {
     token_var        = -7, /* 'var' keyword */
     token_if         = -8, /* 'if' keyword */
     token_else       = -9, /* 'else' keyword */
-    token_while      = -10 /* 'while' keyword */
+    token_while      = -10,/* 'while' keyword */
+    token_for        = -11,/* 'for' keyword */
+    token_do         = -12 /* 'do' keyword */
 };
 
 /*

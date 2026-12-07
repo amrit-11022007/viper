@@ -1,0 +1,115 @@
+(*
+ * Viper Programming Language Grammar (EBNF)
+ *
+ * All runtime values in Viper are 64-bit IEEE floating-point numbers (double).
+ * Logical and comparison expressions evaluate to 1.0 (true) or 0.0 (false),
+ * and any non-zero value is treated as truthy in conditions and logical ops.
+ *)
+
+(* ========================================================================== *)
+(* Program Structure & Top-Level Declarations                                 *)
+(* ========================================================================== *)
+
+program         = { top_level_item } ;
+
+top_level_item  = ";"
+                | function_def
+                | extern_decl
+                | global_var_decl
+                | top_level_expr ;
+
+function_def    = "fn" , prototype , block ;
+
+extern_decl     = "extern" , prototype , [ ";" ] ;
+
+prototype       = IDENTIFIER , "(" , [ IDENTIFIER , { "," , IDENTIFIER } ] , ")" ;
+
+(* Top-level variable initializer must be a constant expression at codegen. *)
+global_var_decl = var_decl , ";" ;
+
+top_level_expr  = expression , [ ";" ] ;
+
+(* ========================================================================== *)
+(* Statements & Control Flow                                                  *)
+(* ========================================================================== *)
+
+block           = "{" , { statement } , "}" ;
+
+statement       = block
+                | var_decl_stmt
+                | assign_stmt
+                | return_stmt
+                | if_stmt
+                | while_stmt
+                | do_while_stmt
+                | for_stmt ;
+
+var_decl_stmt   = var_decl , ";" ;
+var_decl        = "var" , IDENTIFIER , "=" , expression ;
+
+assign_stmt     = assign , ";" ;
+assign          = IDENTIFIER , "=" , expression ;
+
+return_stmt     = "return" , expression , ";" ;
+
+if_stmt         = "if" , "(" , expression , ")" , statement , [ "else" , statement ] ;
+
+while_stmt      = "while" , "(" , expression , ")" , statement ;
+
+do_while_stmt   = "do" , statement , "while" , "(" , expression , ")" , ";" ;
+
+for_stmt        = "for" , "(" , [ for_init ] , ";" , [ expression ] , ";" , [ assign ] , ")" , statement ;
+for_init        = var_decl | assign ;
+
+(* ========================================================================== *)
+(* Expressions (ordered from lowest to highest operator precedence)           *)
+(* ========================================================================== *)
+
+expression      = logical_or ;
+
+(* Precedence 4, left-associative, short-circuiting *)
+logical_or      = logical_and , { "||" , logical_and } ;
+
+(* Precedence 6, left-associative, short-circuiting *)
+logical_and     = equality , { "&&" , equality } ;
+
+(* Precedence 8, left-associative *)
+equality        = relational , { ( "==" | "!=" ) , relational } ;
+
+(* Precedence 10, left-associative *)
+relational      = additive , { ( "<" | ">" | "<=" | ">=" ) , additive } ;
+
+(* Precedence 20, left-associative *)
+additive        = multiplicative , { ( "+" | "-" ) , multiplicative } ;
+
+(* Precedence 40, left-associative *)
+multiplicative  = unary , { ( "*" | "/" | "%" ) , unary } ;
+
+unary           = "!" , unary
+                | primary ;
+
+primary         = call_expr
+                | IDENTIFIER
+                | NUMBER
+                | "(" , expression , ")" ;
+
+call_expr       = IDENTIFIER , "(" , [ expression , { "," , expression } ] , ")" ;
+
+(* ========================================================================== *)
+(* Lexical Grammar                                                            *)
+(* ========================================================================== *)
+
+(*
+ * Reserved keywords (not valid as IDENTIFIER):
+ *   "fn", "extern", "return", "var", "if", "else", "while", "do", "for"
+ *
+ * Whitespace and '#' line comments (from '#' to '\n', '\r', or EOF) are skipped.
+ *)
+
+IDENTIFIER      = ( LETTER | "_" ) , { LETTER | DIGIT | "_" } ;
+
+NUMBER          = DIGIT , { DIGIT } , [ "." , { DIGIT } ]
+                | "." , DIGIT , { DIGIT } ;
+
+LETTER          = "a" .. "z" | "A" .. "Z" ;
+DIGIT           = "0" .. "9" ;

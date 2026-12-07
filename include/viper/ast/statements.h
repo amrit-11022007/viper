@@ -83,7 +83,7 @@ private:
 };
 
 /*
- * Loop statement node (e.g. `while (cond) { ... }`).
+ * While Loop statement node.
  */
 class WhileStatementAST : public StatementAST {
 public:
@@ -97,6 +97,48 @@ public:
 
 private:
     std::unique_ptr<ExpressionAST> Condition_;
+    std::unique_ptr<StatementAST> Body_;
+};
+
+/*
+ * Do-while loop statement node (e.g. `do { ... } while (cond);`).
+ */
+class DoWhileStatementAST : public StatementAST {
+public:
+    DoWhileStatementAST(std::unique_ptr<StatementAST> Body,
+                        std::unique_ptr<ExpressionAST> Condition);
+    ~DoWhileStatementAST() override;
+
+    const StatementAST* getBodyConst() const { return Body_.get(); }
+    const ExpressionAST* getConditionConst() const { return Condition_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+
+private:
+    std::unique_ptr<StatementAST> Body_;
+    std::unique_ptr<ExpressionAST> Condition_;
+};
+
+/*
+ * For loop statement node (e.g. `for (var i = 0; i < 10; i = i + 1) { ... }`).
+ */
+class ForStatementAST : public StatementAST {
+public:
+    ForStatementAST(std::unique_ptr<StatementAST> Init,
+                    std::unique_ptr<ExpressionAST> Condition,
+                    std::unique_ptr<StatementAST> Step,
+                    std::unique_ptr<StatementAST> Body);
+    ~ForStatementAST() override;
+
+    const StatementAST* getInitConst() const { return Init_.get(); }
+    const ExpressionAST* getConditionConst() const { return Condition_.get(); }
+    const StatementAST* getStepConst() const { return Step_.get(); }
+    const StatementAST* getBodyConst() const { return Body_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+
+private:
+    std::unique_ptr<StatementAST> Init_;
+    std::unique_ptr<ExpressionAST> Condition_;
+    std::unique_ptr<StatementAST> Step_;
     std::unique_ptr<StatementAST> Body_;
 };
 
