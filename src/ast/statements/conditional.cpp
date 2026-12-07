@@ -1,0 +1,92 @@
+#include "viper/ast/statements.h"
+
+#include <utility>
+
+#include <llvm/ADT/APFloat.h>
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/Function.h>
+
+#include "viper/ast/expression.h"
+#include "viper/codegen/codegen_context.h"
+#include "viper/codegen/scope_guard.h"
+
+namespace viper {
+
+IfStatementAST::IfStatementAST(std::unique_ptr<ExpressionAST> Condition,
+                               std::unique_ptr<StatementAST> Then,
+                               std::unique_ptr<StatementAST> Else)
+    : Condition_(std::move(Condition)),
+      Then_(std::move(Then)),
+      Else_(std::move(Else)) {}
+
+IfStatementAST::~IfStatementAST() = default;
+
+bool IfStatementAST::codegen(CodegenContext& ctx) {
+    auto& Builder = ctx.builder();
+    auto& Context = ctx.context();
+
+    llvm::Value* CondV = Condition_->codegen(ctx);
+    if (!CondV) {
+        return false;
+    }
+
+    CondV = Builder.CreateFCmpONE(
+        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "ifcond");
+
+    llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
+
+    llvm::BasicBlock* ThenBB = llvm::BasicBlock::Create(Context, "if.then", TheFunction);
+    llvm::BasicBlock* ElseBB = Else_ ? llvm::BasicBlock::Create(Context, "if.else", TheFunction) : nullptr;
+    /*
+     * When there is no `else`, the false edge always targets `if.end`. When
+     * `else` exists, defer creating `if.end` until we know at least one branch
+     * falls through without a terminator (such as `return`).
+     */
+    llvm::BasicBlock* MergeBB = Else_ ? nullptr : llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+
+    Builder.CreateCondBr(CondV, ThenBB, Else_ ? ElseBB : MergeBB);
+
+    Builder.SetInsertPoint(ThenBB);
+    {
+        ScopeGuard branchScope(ctx);
+        if (!Then_->codegen(ctx)) {
+            return false;
+        }
+    }
+    const bool thenTerminated = Builder.GetInsertBlock()->hasTerminator();
+    if (!thenTerminated) {
+        if (!MergeBB) {
+            MergeBB = llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+        }
+        Builder.CreateBr(MergeBB);
+    }
+
+    bool elseTerminated = false;
+    if (Else_) {
+        ElseBB->moveAfter(Builder.GetInsertBlock());
+        Builder.SetInsertPoint(ElseBB);
+        {
+            ScopeGuard branchScope(ctx);
+            if (!Else_->codegen(ctx)) {
+                return false;
+            }
+        }
+        elseTerminated = Builder.GetInsertBlock()->hasTerminator();
+        if (!elseTerminated) {
+            if (!MergeBB) {
+                MergeBB = llvm::BasicBlock::Create(Context, "if.end", TheFunction);
+            }
+            Builder.CreateBr(MergeBB);
+        }
+    }
+
+    if (!thenTerminated || !elseTerminated) {
+        MergeBB->moveAfter(Builder.GetInsertBlock());
+        Builder.SetInsertPoint(MergeBB);
+    }
+
+    return true;
+}
+
+} // namespace viper

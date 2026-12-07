@@ -2,15 +2,30 @@
 
 #include <cstdio>
 #include <memory>
-#include <llvm/IR/Value.h>
-#include "ast.h"
+
+namespace llvm {
+class Function;
+class Value;
+} // namespace llvm
 
 namespace viper {
 
-// Centralizes diagnostic reporting and tracks total parse/codegen error count.
+class BlockAST;
+class ExpressionAST;
+class FunctionAST;
+class PrototypeAST;
+class StatementAST;
+
+/*
+ * Centralizes diagnostic reporting and tracks the total number of parse and
+ * codegen errors emitted during a compilation or REPL session.
+ */
 class ErrorLogger {
 public:
     explicit ErrorLogger(std::FILE* out = stderr);
+
+    /* Emits an error message and increments errorCount_ without creating an AST pointer. */
+    void reportError(const char* str);
 
     std::unique_ptr<ExpressionAST> logError(const char* str);
     std::unique_ptr<StatementAST> logErrorS(const char* str);
@@ -18,10 +33,8 @@ public:
     std::unique_ptr<PrototypeAST> logErrorP(const char* str);
     std::unique_ptr<FunctionAST> logErrorF(const char* str);
 
-    // Convenience helper for LLVM expression codegen methods returning llvm::Value*.
+    /* Convenience helpers for LLVM codegen methods returning IR pointers. */
     llvm::Value* logErrorV(const char* str);
-
-    // Convenience helper for LLVM prototype/function codegen methods returning llvm::Function*.
     llvm::Function* logErrorFn(const char* str);
 
     int errorCount() const { return errorCount_; }

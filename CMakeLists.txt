@@ -23,10 +23,26 @@ else()
 endif()
 
 add_library(viper_lib STATIC
-    src/ast.cpp
-    src/lexer.cpp
-    src/parser.cpp
-    src/utils.cpp
+    src/lexer/lexer.cpp
+    src/parser/parser.cpp
+    src/ast/expressions/number.cpp
+    src/ast/expressions/variable.cpp
+    src/ast/expressions/binary.cpp
+    src/ast/expressions/unary.cpp
+    src/ast/expressions/logical.cpp
+    src/ast/expressions/call.cpp
+    src/ast/statements/block.cpp
+    src/ast/statements/declaration.cpp
+    src/ast/statements/assignment.cpp
+    src/ast/statements/return.cpp
+    src/ast/statements/conditional.cpp
+    src/ast/statements/loop.cpp
+    src/ast/functions/prototype.cpp
+    src/ast/functions/function.cpp
+    src/codegen/codegen_context.cpp
+    src/codegen/scope_guard.cpp
+    src/codegen/constant_eval.cpp
+    src/utils/error_logger.cpp
 )
 
 target_include_directories(viper_lib
@@ -66,14 +82,15 @@ endif()
 
 enable_testing()
 
-add_executable(viper_tests
-    tests/test_viper.cpp
-)
+function(viper_add_test_executable target_name source_file)
+    add_executable(${target_name} ${source_file})
+    target_link_libraries(${target_name} PRIVATE viper_lib)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME ${target_name} COMMAND ${target_name})
+endfunction()
 
-target_link_libraries(viper_tests PRIVATE viper_lib)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(viper_tests PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-
-add_test(NAME viper_tests COMMAND viper_tests)
+viper_add_test_executable(viper_lexer_tests tests/lexer/test_lexer.cpp)
+viper_add_test_executable(viper_parser_tests tests/parser/test_parser.cpp)
+viper_add_test_executable(viper_codegen_tests tests/codegen/test_codegen.cpp)

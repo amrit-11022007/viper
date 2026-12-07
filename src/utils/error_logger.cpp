@@ -1,12 +1,21 @@
-#include "utils.h"
+#include "viper/utils/error_logger.h"
+
+#include "viper/ast/expressions.h"
+#include "viper/ast/function.h"
+#include "viper/ast/prototype.h"
+#include "viper/ast/statements.h"
 
 namespace viper {
 
 ErrorLogger::ErrorLogger(std::FILE* out) : out_(out) {}
 
-std::unique_ptr<ExpressionAST> ErrorLogger::logError(const char* str) {
+void ErrorLogger::reportError(const char* str) {
     std::fprintf(out_, "Error: %s\n", str);
     ++errorCount_;
+}
+
+std::unique_ptr<ExpressionAST> ErrorLogger::logError(const char* str) {
+    reportError(str);
     return nullptr;
 }
 

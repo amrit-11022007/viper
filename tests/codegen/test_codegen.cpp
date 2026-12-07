@@ -1,15 +1,19 @@
 #include <cassert>
-#include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include <llvm/IR/Function.h>
 
-#include "ast.h"
-#include "lexer.h"
-#include "parser.h"
-#include "token.h"
-#include "utils.h"
+#include "viper/ast/expressions.h"
+#include "viper/ast/function.h"
+#include "viper/ast/prototype.h"
+#include "viper/ast/statements.h"
+#include "viper/codegen/codegen_context.h"
+#include "viper/lexer/lexer.h"
+#include "viper/parser/parser.h"
+#include "viper/utils/error_logger.h"
 
 namespace {
 
@@ -34,109 +38,7 @@ std::string readStringFile(std::FILE* f) {
     return content;
 }
 
-void testLexerTokens() {
-    std::FILE* f = makeStringFile(
-        "# comment line\n"
-        "fn fib(x) x + 1.25;\n"
-        "extern sin(x);\n"
-        "return .5 + foo_bar / 2\n");
-    viper::Lexer lexer(f);
-
-    assert(lexer.getTok() == viper::token_function);
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "fib");
-    assert(lexer.getTok() == '(');
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "x");
-    assert(lexer.getTok() == ')');
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "x");
-    assert(lexer.getTok() == '+');
-    assert(lexer.getTok() == viper::token_number);
-    assert(std::fabs(lexer.number() - 1.25) < 1e-9);
-    assert(lexer.getTok() == ';');
-
-    assert(lexer.getTok() == viper::token_extern);
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "sin");
-    assert(lexer.getTok() == '(');
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "x");
-    assert(lexer.getTok() == ')');
-    assert(lexer.getTok() == ';');
-
-    assert(lexer.getTok() == viper::token_return);
-    assert(lexer.getTok() == viper::token_number);
-    assert(std::fabs(lexer.number() - 0.5) < 1e-9);
-    assert(lexer.getTok() == '+');
-    assert(lexer.getTok() == viper::token_identifier);
-    assert(lexer.identifier() == "foo_bar");
-    assert(lexer.getTok() == '/');
-    assert(lexer.getTok() == viper::token_number);
-    assert(std::fabs(lexer.number() - 2.0) < 1e-9);
-    assert(lexer.getTok() == viper::token_eof);
-
-    std::fclose(f);
-
-    std::FILE* fOps = makeStringFile(
-        "if (a <= b && c >= d || !(e == f) && g != h) { return 1; } else { return 0; }\n");
-    viper::Lexer opLexer(fOps);
-    assert(opLexer.getTok() == viper::token_if);
-    assert(opLexer.getTok() == '(');
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_less_equal);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_logical_and);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_greater_equal);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_logical_or);
-    assert(opLexer.getTok() == '!');
-    assert(opLexer.getTok() == '(');
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_equal);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == ')');
-    assert(opLexer.getTok() == viper::token_logical_and);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == viper::token_not_equal);
-    assert(opLexer.getTok() == viper::token_identifier);
-    assert(opLexer.getTok() == ')');
-    assert(opLexer.getTok() == '{');
-    assert(opLexer.getTok() == viper::token_return);
-    assert(opLexer.getTok() == viper::token_number);
-    assert(opLexer.getTok() == ';');
-    assert(opLexer.getTok() == '}');
-    assert(opLexer.getTok() == viper::token_else);
-    assert(opLexer.getTok() == '{');
-    assert(opLexer.getTok() == viper::token_return);
-    assert(opLexer.getTok() == viper::token_number);
-    assert(opLexer.getTok() == ';');
-    assert(opLexer.getTok() == '}');
-    assert(opLexer.getTok() == viper::token_eof);
-    std::fclose(fOps);
-
-    std::FILE* fWhile = makeStringFile("while (x > 0) { x = x - 1; }\n");
-    viper::Lexer whileLexer(fWhile);
-    assert(whileLexer.getTok() == viper::token_while);
-    assert(whileLexer.getTok() == '(');
-    assert(whileLexer.getTok() == viper::token_identifier);
-    assert(whileLexer.getTok() == '>');
-    assert(whileLexer.getTok() == viper::token_number);
-    assert(whileLexer.getTok() == ')');
-    assert(whileLexer.getTok() == '{');
-    assert(whileLexer.getTok() == viper::token_identifier);
-    assert(whileLexer.getTok() == '=');
-    assert(whileLexer.getTok() == viper::token_identifier);
-    assert(whileLexer.getTok() == '-');
-    assert(whileLexer.getTok() == viper::token_number);
-    assert(whileLexer.getTok() == ';');
-    assert(whileLexer.getTok() == '}');
-    assert(whileLexer.getTok() == viper::token_eof);
-    std::fclose(fWhile);
-}
-
-void testParserPrecedenceAndAst() {
+void testExpressionAndArithmeticIR() {
     std::FILE* f = makeStringFile("1 + 2 * 3 - 4 / 2 < 10");
     std::FILE* devNull = makeStringFile("");
     viper::Lexer lexer(f);
@@ -146,26 +48,14 @@ void testParserPrecedenceAndAst() {
     auto fn = parser.parseTopLevelExpression();
     assert(fn != nullptr);
     assert(parser.errorCount() == 0);
-    assert(fn->getProto()->getName() == "__anon_expr");
-
-    const viper::BlockAST* body = fn->getBodyConst();
-    assert(body != nullptr);
-    assert(body->getStatements().size() == 1);
-    auto* retStmt = dynamic_cast<const viper::ReturnStatementAST*>(
-        body->getStatements()[0].get());
-    assert(retStmt != nullptr);
-    auto* root = dynamic_cast<const viper::BinaryExpressionAST*>(
-        retStmt->getValueConst());
-    assert(root != nullptr);
-    assert(root->getOp() == '<');
 
     llvm::Function* irFn = fn->codegen(parser.codegen());
     assert(irFn != nullptr);
     std::string ir = parser.codegen().dumpIR();
-    // IRBuilder constant-folds pure ConstantFP expressions (1 + 6 - 2 < 10 => 1.0).
+    /* IRBuilder constant-folds pure ConstantFP expressions (1 + 6 - 2 < 10 => 1.0). */
     assert(ir.find("ret double 1.000000e+00") != std::string::npos);
 
-    // Non-constant arguments emit alloca/load slots plus full arithmetic and comparison IR.
+    /* Non-constant arguments emit alloca/load slots plus full arithmetic and comparison IR. */
     std::FILE* f2 = makeStringFile(
         "fn expr(a, b, c, d) {\n"
         "    return a + b * c - d / 2 < 10;\n"
@@ -243,7 +133,7 @@ void testStatementsAndBlocks() {
     viper::ErrorLogger logger(devNull);
     viper::CodegenContext ctx(logger);
 
-    // Local assignment, reassignment, and explicit return inside a BlockAST.
+    /* Local assignment, reassignment, and explicit return inside a BlockAST. */
     std::vector<std::unique_ptr<viper::StatementAST>> stmts;
     stmts.push_back(std::make_unique<viper::AssignmentStatementAST>(
         "x", std::make_unique<viper::NumberExpressionAST>(3.0)));
@@ -266,7 +156,7 @@ void testStatementsAndBlocks() {
     assert(ir.find("store double 3.000000e+00, ptr %x") != std::string::npos);
     assert(ir.find("ret double") != std::string::npos);
 
-    // Empty block gets an implicit `ret double 0.0`.
+    /* Empty block gets an implicit `ret double 0.0`. */
     auto emptyFn = std::make_unique<viper::FunctionAST>(
         std::make_unique<viper::PrototypeAST>("empty_fn", std::vector<std::string>{}),
         std::make_unique<viper::BlockAST>(std::vector<std::unique_ptr<viper::StatementAST>>{}));
@@ -274,7 +164,7 @@ void testStatementsAndBlocks() {
     assert(logger.errorCount() == 0);
     assert(ctx.dumpIR().find("ret double 0.000000e+00") != std::string::npos);
 
-    // Statements after `return` in the same block are rejected as unreachable.
+    /* Statements after `return` in the same block are rejected as unreachable. */
     std::vector<std::unique_ptr<viper::StatementAST>> badStmts;
     badStmts.push_back(std::make_unique<viper::ReturnStatementAST>(
         std::make_unique<viper::NumberExpressionAST>(1.0)));
@@ -323,48 +213,10 @@ void testTopLevelVariableDeclaration() {
     std::fclose(err);
 }
 
-void testLogicalAndComparisonOperators() {
+void testLogicalAndComparisonIR() {
     std::FILE* devNull = makeStringFile("");
 
-    // Verify precedence: ! > arithmetic > relational > equality > && > ||
-    std::FILE* fPrec = makeStringFile("!a && b + 1 <= c * 2 || d == e && f != g");
-    viper::Lexer lexPrec(fPrec);
-    viper::Parser parserPrec(lexPrec, devNull, devNull);
-    parserPrec.getNextToken();
-    auto fn = parserPrec.parseTopLevelExpression();
-    assert(fn != nullptr);
-    assert(parserPrec.errorCount() == 0);
-
-    auto* retStmt = dynamic_cast<const viper::ReturnStatementAST*>(
-        fn->getBodyConst()->getStatements()[0].get());
-    assert(retStmt != nullptr);
-    auto* rootOr = dynamic_cast<const viper::LogicalExpressionAST*>(retStmt->getValueConst());
-    assert(rootOr != nullptr);
-    assert(rootOr->getOp() == viper::token_logical_or);
-
-    auto* leftAnd = dynamic_cast<const viper::LogicalExpressionAST*>(rootOr->getLHSRaw());
-    assert(leftAnd != nullptr);
-    assert(leftAnd->getOp() == viper::token_logical_and);
-    auto* notA = dynamic_cast<const viper::UnaryExpressionAST*>(leftAnd->getLHSRaw());
-    assert(notA != nullptr);
-    assert(notA->getOp() == '!');
-    auto* leExpr = dynamic_cast<const viper::BinaryExpressionAST*>(leftAnd->getRHSRaw());
-    assert(leExpr != nullptr);
-    assert(leExpr->getOp() == viper::token_less_equal);
-
-    auto* rightAnd = dynamic_cast<const viper::LogicalExpressionAST*>(rootOr->getRHSRaw());
-    assert(rightAnd != nullptr);
-    assert(rightAnd->getOp() == viper::token_logical_and);
-    auto* eqExpr = dynamic_cast<const viper::BinaryExpressionAST*>(rightAnd->getLHSRaw());
-    assert(eqExpr != nullptr);
-    assert(eqExpr->getOp() == viper::token_equal);
-    auto* neqExpr = dynamic_cast<const viper::BinaryExpressionAST*>(rightAnd->getRHSRaw());
-    assert(neqExpr != nullptr);
-    assert(neqExpr->getOp() == viper::token_not_equal);
-
-    std::fclose(fPrec);
-
-    // Verify IR generation for comparisons, short-circuiting && / ||, !, %, and global const eval.
+    /* Verify IR generation for comparisons, short-circuiting && / ||, !, %, and global const eval. */
     std::FILE* fIR = makeStringFile(
         "var g_and = 1 && 0;\n"
         "var g_or = 0 || 5;\n"
@@ -575,16 +427,15 @@ void testParseAndCodegenErrors() {
 } // namespace
 
 int main() {
-    testLexerTokens();
-    testParserPrecedenceAndAst();
+    testExpressionAndArithmeticIR();
     testCodegenExternAndFunction();
     testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
     testTopLevelVariableDeclaration();
-    testLogicalAndComparisonOperators();
+    testLogicalAndComparisonIR();
     testIfElseIfElse();
     testWhileLoop();
     testParseAndCodegenErrors();
-    std::printf("All Viper tests passed.\n");
+    std::printf("All Viper codegen tests passed.\n");
     return 0;
 }

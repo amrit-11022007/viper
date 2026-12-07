@@ -3,18 +3,30 @@
 #include <cstdio>
 #include <map>
 #include <memory>
-#include "ast.h"
-#include "lexer.h"
-#include "utils.h"
+
+#include "viper/codegen/codegen_context.h"
+#include "viper/utils/error_logger.h"
 
 namespace viper {
 
-// Recursive-descent + operator-precedence parser that drives Viper's REPL/compiler loop.
+class BlockAST;
+class ExpressionAST;
+class FunctionAST;
+class Lexer;
+class PrototypeAST;
+class StatementAST;
+class VariableDeclarationAST;
+
+/*
+ * Recursive-descent and operator-precedence parser that drives Viper's REPL
+ * and file compilation loop.
+ */
 class Parser {
 public:
     explicit Parser(Lexer& lexer,
                     std::FILE* out = stderr,
                     std::FILE* errOut = stderr);
+    ~Parser();
 
     int currentToken() const { return CurrentToken_; }
     int getNextToken();
@@ -30,7 +42,7 @@ public:
     std::unique_ptr<FunctionAST> parseTopLevelExpression();
     std::unique_ptr<PrototypeAST> parseExtern();
 
-    // Runs the top-level parse + LLVM IR codegen loop until token_eof.
+    /* Runs the top-level parse + LLVM IR codegen loop until token_eof. */
     void mainLoop(bool interactive = false);
 
     CodegenContext& codegen() { return codegen_; }
@@ -51,7 +63,10 @@ private:
     std::unique_ptr<StatementAST> parseWhileStatement();
     std::unique_ptr<VariableDeclarationAST> parseVariableDeclaration();
 
-    // Parses each top-level construct, generates its LLVM IR, and prints it to out_.
+    /*
+     * Top-level handlers: parse each construct, emit its LLVM IR, and print
+     * the resulting IR or diagnostic to out_.
+     */
     void handleDefinition();
     void handleExtern();
     void handleVariableDeclaration();
@@ -61,7 +76,7 @@ private:
     ErrorLogger logger_;
     CodegenContext codegen_;
     std::FILE* out_;
-    int CurrentToken_ = 0; // Current lookahead token; 0 means unprimed.
+    int CurrentToken_ = 0; /* Current lookahead token; 0 means unprimed. */
     std::map<int, int> BinopPrecedence_;
 };
 

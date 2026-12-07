@@ -18,19 +18,48 @@ viper/
 ├── LICENSE
 ├── README.md
 ├── include/
-│   ├── ast.h        # CodegenContext and AST node classes
-│   ├── lexer.h      # Lexer class
-│   ├── parser.h     # Parser class
-│   ├── token.h      # Token enum
-│   └── utils.h      # ErrorLogger class
+│   └── viper/
+│       ├── lexer/
+│       │   ├── lexer.h
+│       │   └── token.h
+│       ├── parser/
+│       │   └── parser.h
+│       ├── ast/
+│       │   ├── expression.h
+│       │   ├── statement.h
+│       │   ├── expressions.h
+│       │   ├── statements.h
+│       │   ├── prototype.h
+│       │   └── function.h
+│       ├── codegen/
+│       │   ├── codegen_context.h
+│       │   ├── scope_guard.h
+│       │   └── constant_eval.h
+│       └── utils/
+│           └── error_logger.h
 ├── src/
-│   ├── ast.cpp      # LLVM IR codegen implementations
-│   ├── lexer.cpp
-│   ├── main.cpp     # CLI / REPL entry point
-│   ├── parser.cpp
-│   └── utils.cpp
+│   ├── main.cpp            # CLI / REPL entry point
+│   ├── lexer/
+│   │   └── lexer.cpp
+│   ├── parser/
+│   │   └── parser.cpp
+│   ├── ast/
+│   │   ├── expressions/
+│   │   ├── statements/
+│   │   └── functions/
+│   ├── codegen/
+│   │   ├── codegen_context.cpp
+│   │   ├── scope_guard.cpp
+│   │   └── constant_eval.cpp
+│   └── utils/
+│       └── error_logger.cpp
 └── tests/
-    └── test_viper.cpp
+    ├── lexer/
+    │   └── test_lexer.cpp
+    ├── parser/
+    │   └── test_parser.cpp
+    └── codegen/
+        └── test_codegen.cpp
 ```
 
 ## Prerequisites

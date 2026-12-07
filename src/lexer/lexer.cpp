@@ -1,6 +1,9 @@
-#include "lexer.h"
+#include "viper/lexer/lexer.h"
+
 #include <cctype>
 #include <cstdlib>
+
+#include "viper/lexer/token.h"
 
 namespace viper {
 
@@ -14,7 +17,9 @@ void Lexer::setInput(std::FILE* in) {
 }
 
 int Lexer::getTok() {
-    // Skip whitespace and `#` line comments before inspecting the next token.
+    /*
+     * Skip whitespace and '#' line comments before inspecting the next token.
+     */
     while (true) {
         while (LastChar_ != EOF &&
                std::isspace(static_cast<unsigned char>(LastChar_))) {
@@ -38,7 +43,7 @@ int Lexer::getTok() {
         return token_eof;
     }
 
-    // Identifier / keyword: [a-zA-Z_][a-zA-Z0-9_]*
+    /* Identifier or keyword: [a-zA-Z_][a-zA-Z0-9_]* */
     if (std::isalpha(static_cast<unsigned char>(LastChar_)) || LastChar_ == '_') {
         IdentifierStr_ = static_cast<char>(LastChar_);
         while ((LastChar_ = std::getc(in_)) != EOF &&
@@ -46,7 +51,10 @@ int Lexer::getTok() {
             IdentifierStr_ += static_cast<char>(LastChar_);
         }
 
-        // Map reserved Viper keywords; all other identifiers fall through as variable/function names.
+        /*
+         * Map reserved Viper keywords; all other identifiers fall through as
+         * variable or function names.
+         */
         if (IdentifierStr_ == "fn") return token_function;
         if (IdentifierStr_ == "extern") return token_extern;
         if (IdentifierStr_ == "return") return token_return;
@@ -57,7 +65,10 @@ int Lexer::getTok() {
         return token_identifier;
     }
 
-    // Numeric literal (allows at most one decimal point; bare '.' falls through as a char).
+    /*
+     * Numeric literal: allows at most one decimal point; a bare '.' falls
+     * through as a single-character token.
+     */
     if (std::isdigit(static_cast<unsigned char>(LastChar_)) || LastChar_ == '.') {
         std::string NumStr;
         bool seenDot = false;
@@ -79,7 +90,7 @@ int Lexer::getTok() {
         return token_number;
     }
 
-    // Multi-character comparison and logical operators.
+    /* Multi-character comparison and logical operators. */
     int ThisChar = LastChar_;
     LastChar_ = std::getc(in_);
 
@@ -108,7 +119,7 @@ int Lexer::getTok() {
         return token_logical_or;
     }
 
-    // Any other character is returned directly as its ASCII token code.
+    /* Any other character is returned directly as its ASCII token code. */
     return ThisChar;
 }
 

@@ -1,14 +1,29 @@
-#include "parser.h"
+#include "viper/parser/parser.h"
+
 #include <string>
+#include <utility>
 #include <vector>
+
 #include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
+#include <llvm/IR/Module.h>
 #include <llvm/Support/raw_ostream.h>
+
+#include "viper/ast/expressions.h"
+#include "viper/ast/function.h"
+#include "viper/ast/prototype.h"
+#include "viper/ast/statements.h"
+#include "viper/lexer/lexer.h"
+#include "viper/lexer/token.h"
 
 namespace viper {
 
 namespace {
 
-// Wraps a single expression in a `return` statement inside a BlockAST body.
+/*
+ * Wraps a single top-level expression in a `return` statement inside a
+ * BlockAST body so anonymous expressions compile uniformly as functions.
+ */
 std::unique_ptr<BlockAST> wrapExpressionAsBlock(std::unique_ptr<ExpressionAST> Expr) {
     std::vector<std::unique_ptr<StatementAST>> Statements;
     Statements.push_back(std::make_unique<ReturnStatementAST>(std::move(Expr)));
@@ -38,6 +53,8 @@ Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut)
           {'%', 40},
       } {}
 
+Parser::~Parser() = default;
+
 int Parser::getNextToken() {
     CurrentToken_ = lexer_.getTok();
     return CurrentToken_;
@@ -62,7 +79,7 @@ std::unique_ptr<ExpressionAST> Parser::parseNumberExpression() {
 }
 
 std::unique_ptr<ExpressionAST> Parser::parseParentExpression() {
-    getNextToken(); // eat '('
+    getNextToken(); /* eat '(' */
     auto V = parseExpression();
     if (!V) {
         return nullptr;
@@ -71,7 +88,7 @@ std::unique_ptr<ExpressionAST> Parser::parseParentExpression() {
     if (CurrentToken_ != ')') {
         return logger_.logError("expected ')'");
     }
-    getNextToken(); // eat ')'
+    getNextToken(); /* eat ')' */
     return V;
 }
 
@@ -79,12 +96,12 @@ std::unique_ptr<ExpressionAST> Parser::parseIdentifierExpression() {
     std::string IdName = lexer_.identifier();
     getNextToken();
 
-    // No '(' after identifier => variable reference; otherwise function call.
+    /* No '(' after identifier => variable reference; otherwise function call. */
     if (CurrentToken_ != '(') {
         return std::make_unique<VariableExpressionAST>(IdName);
     }
 
-    getNextToken(); // eat '('
+    getNextToken(); /* eat '(' */
     std::vector<std::unique_ptr<ExpressionAST>> Args;
     if (CurrentToken_ != ')') {
         while (true) {
@@ -105,7 +122,7 @@ std::unique_ptr<ExpressionAST> Parser::parseIdentifierExpression() {
         }
     }
 
-    getNextToken(); // eat ')'
+    getNextToken(); /* eat ')' */
     return std::make_unique<CallExpressionAST>(IdName, std::move(Args));
 }
 
@@ -125,7 +142,7 @@ std::unique_ptr<ExpressionAST> Parser::parsePrimary() {
 std::unique_ptr<ExpressionAST> Parser::parseUnary() {
     if (CurrentToken_ == '!') {
         int Op = CurrentToken_;
-        getNextToken(); // eat '!'
+        getNextToken(); /* eat '!' */
         auto Operand = parseUnary();
         if (!Operand) {
             return nullptr;
@@ -143,7 +160,11 @@ std::unique_ptr<ExpressionAST> Parser::parseExpression() {
     return parseBinaryOperationsRHS(0, std::move(LHS));
 }
 
-// Operator-precedence climbing: folds operators whose precedence >= ExpressionPrecedence.
+/*
+ * Operator-precedence climbing: folds binary operators whose precedence is at
+ * least ExpressionPrecedence, delegating tighter operators to recursive calls
+ * before building the parent AST node.
+ */
 std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
     int ExpressionPrecedence, std::unique_ptr<ExpressionAST> LHS) {
     while (true) {
@@ -160,7 +181,7 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
             return nullptr;
         }
 
-        // If the next operator binds tighter, let it claim RHS as its LHS first.
+        /* If the next operator binds tighter, let it claim RHS as its LHS first. */
         int NextPrec = getTokenPrecedence();
         if (TokenPrecedence < NextPrec) {
             RHS = parseBinaryOperationsRHS(TokenPrecedence + 1, std::move(RHS));
@@ -180,7 +201,7 @@ std::unique_ptr<ExpressionAST> Parser::parseBinaryOperationsRHS(
 }
 
 std::unique_ptr<StatementAST> Parser::parseReturnStatement() {
-    getNextToken(); // eat 'return'
+    getNextToken(); /* eat 'return' */
     auto Expr = parseExpression();
     if (!Expr) {
         return nullptr;
@@ -189,18 +210,18 @@ std::unique_ptr<StatementAST> Parser::parseReturnStatement() {
     if (CurrentToken_ != ';') {
         return logger_.logErrorS("Expected ';' after return statement");
     }
-    getNextToken(); // eat ';'
+    getNextToken(); /* eat ';' */
     return std::make_unique<ReturnStatementAST>(std::move(Expr));
 }
 
 std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
     std::string Name = lexer_.identifier();
-    getNextToken(); // eat variable name
+    getNextToken(); /* eat variable name */
 
     if (CurrentToken_ != '=') {
         return logger_.logErrorS("Expected '=' in assignment statement");
     }
-    getNextToken(); // eat '='
+    getNextToken(); /* eat '=' */
 
     auto Value = parseExpression();
     if (!Value) {
@@ -210,25 +231,25 @@ std::unique_ptr<StatementAST> Parser::parseAssignmentStatement() {
     if (CurrentToken_ != ';') {
         return logger_.logErrorS("Expected ';' after assignment statement");
     }
-    getNextToken(); // eat ';'
+    getNextToken(); /* eat ';' */
     return std::make_unique<AssignmentStatementAST>(std::move(Name), std::move(Value));
 }
 
 std::unique_ptr<VariableDeclarationAST> Parser::parseVariableDeclaration() {
-    getNextToken(); // eat 'var'
+    getNextToken(); /* eat 'var' */
 
     if (CurrentToken_ != token_identifier) {
-        logger_.logError("Expected variable name after 'var'");
+        logger_.reportError("Expected variable name after 'var'");
         return nullptr;
     }
     std::string Name = lexer_.identifier();
-    getNextToken(); // eat variable name
+    getNextToken(); /* eat variable name */
 
     if (CurrentToken_ != '=') {
-        logger_.logError("Expected '=' in variable declaration");
+        logger_.reportError("Expected '=' in variable declaration");
         return nullptr;
     }
-    getNextToken(); // eat '='
+    getNextToken(); /* eat '=' */
 
     auto Initializer = parseExpression();
     if (!Initializer) {
@@ -238,12 +259,12 @@ std::unique_ptr<VariableDeclarationAST> Parser::parseVariableDeclaration() {
 }
 
 std::unique_ptr<StatementAST> Parser::parseIfStatement() {
-    getNextToken(); // eat 'if'
+    getNextToken(); /* eat 'if' */
 
     if (CurrentToken_ != '(') {
         return logger_.logErrorS("Expected '(' after 'if'");
     }
-    getNextToken(); // eat '('
+    getNextToken(); /* eat '(' */
 
     auto Condition = parseExpression();
     if (!Condition) {
@@ -253,7 +274,7 @@ std::unique_ptr<StatementAST> Parser::parseIfStatement() {
     if (CurrentToken_ != ')') {
         return logger_.logErrorS("Expected ')' after if condition");
     }
-    getNextToken(); // eat ')'
+    getNextToken(); /* eat ')' */
 
     auto Then = parseStatement();
     if (!Then) {
@@ -262,7 +283,7 @@ std::unique_ptr<StatementAST> Parser::parseIfStatement() {
 
     std::unique_ptr<StatementAST> Else;
     if (CurrentToken_ == token_else) {
-        getNextToken(); // eat 'else'
+        getNextToken(); /* eat 'else' */
         Else = parseStatement();
         if (!Else) {
             return nullptr;
@@ -274,12 +295,12 @@ std::unique_ptr<StatementAST> Parser::parseIfStatement() {
 }
 
 std::unique_ptr<StatementAST> Parser::parseWhileStatement() {
-    getNextToken(); // eat 'while'
+    getNextToken(); /* eat 'while' */
 
     if (CurrentToken_ != '(') {
         return logger_.logErrorS("Expected '(' after 'while'");
     }
-    getNextToken(); // eat '('
+    getNextToken(); /* eat '(' */
 
     auto Condition = parseExpression();
     if (!Condition) {
@@ -289,7 +310,7 @@ std::unique_ptr<StatementAST> Parser::parseWhileStatement() {
     if (CurrentToken_ != ')') {
         return logger_.logErrorS("Expected ')' after while condition");
     }
-    getNextToken(); // eat ')'
+    getNextToken(); /* eat ')' */
 
     auto Body = parseStatement();
     if (!Body) {
@@ -312,7 +333,7 @@ std::unique_ptr<StatementAST> Parser::parseStatement() {
             if (CurrentToken_ != ';') {
                 return logger_.logErrorS("Expected ';' after variable declaration");
             }
-            getNextToken(); // eat ';'
+            getNextToken(); /* eat ';' */
             return Decl;
         }
         case token_if:
@@ -332,7 +353,7 @@ std::unique_ptr<BlockAST> Parser::parseBlock() {
     if (CurrentToken_ != '{') {
         return logger_.logErrorB("Expected '{' to start block");
     }
-    getNextToken(); // eat '{'
+    getNextToken(); /* eat '{' */
 
     std::vector<std::unique_ptr<StatementAST>> Statements;
     while (CurrentToken_ != '}' && CurrentToken_ != token_eof) {
@@ -346,7 +367,7 @@ std::unique_ptr<BlockAST> Parser::parseBlock() {
     if (CurrentToken_ != '}') {
         return logger_.logErrorB("Expected '}' to close block");
     }
-    getNextToken(); // eat '}'
+    getNextToken(); /* eat '}' */
     return std::make_unique<BlockAST>(std::move(Statements));
 }
 
@@ -362,10 +383,12 @@ std::unique_ptr<PrototypeAST> Parser::parsePrototype() {
         return logger_.logErrorP("Expected '(' in prototype");
     }
 
-    // Viper parameters are comma-separated inside `(...)`, e.g. `fn add(a, b) { return a + b; }`.
+    /*
+     * Viper parameters are comma-separated inside `(...)`, e.g.
+     * `fn add(a, b) { return a + b; }`. Empty parameter lists `()` are valid.
+     */
     std::vector<std::string> ArgNames;
-    getNextToken(); // eat '('
-    // Empty parameter lists `()` are valid.
+    getNextToken(); /* eat '(' */
     if (CurrentToken_ != ')') {
         while (true) {
             if (CurrentToken_ != token_identifier) {
@@ -379,15 +402,15 @@ std::unique_ptr<PrototypeAST> Parser::parsePrototype() {
             if (CurrentToken_ != ',') {
                 return logger_.logErrorP("Expected a ',' or ')' in prototype.");
             }
-            getNextToken(); // eat ','
+            getNextToken(); /* eat ',' */
         }
     }
-    getNextToken(); // eat ')'
+    getNextToken(); /* eat ')' */
     return std::make_unique<PrototypeAST>(FnName, std::move(ArgNames));
 }
 
 std::unique_ptr<FunctionAST> Parser::parseDefinition() {
-    getNextToken(); // eat 'fn'
+    getNextToken(); /* eat 'fn' */
     auto Proto = parsePrototype();
     if (!Proto) {
         return nullptr;
@@ -406,7 +429,7 @@ std::unique_ptr<FunctionAST> Parser::parseDefinition() {
 
 std::unique_ptr<FunctionAST> Parser::parseTopLevelExpression() {
     if (auto E = parseExpression()) {
-        // Wrap bare top-level expressions in a zero-arg anonymous function for codegen.
+        /* Wrap bare top-level expressions in a zero-arg anonymous function for codegen. */
         auto Proto = std::make_unique<PrototypeAST>(
             "__anon_expr", std::vector<std::string>());
         return std::make_unique<FunctionAST>(
@@ -416,21 +439,21 @@ std::unique_ptr<FunctionAST> Parser::parseTopLevelExpression() {
 }
 
 std::unique_ptr<PrototypeAST> Parser::parseExtern() {
-    getNextToken(); // eat 'extern'
+    getNextToken(); /* eat 'extern' */
     return parsePrototype();
 }
 
 void Parser::handleDefinition() {
     if (auto FnAST = parseDefinition()) {
         if (auto* FnIR = FnAST->codegen(codegen_)) {
-            // Print the LLVM IR for this function definition (`define double @name(...)`).
+            /* Print the LLVM IR for this function definition (`define double @name(...)`). */
             std::string ir;
             llvm::raw_string_ostream os(ir);
             FnIR->print(os);
             std::fprintf(out_, "Read function definition:\n%s\n", ir.c_str());
         }
     } else {
-        // Skip the bad token for basic panic-mode error recovery.
+        /* Skip the bad token for basic panic-mode error recovery. */
         getNextToken();
     }
 }
@@ -438,7 +461,7 @@ void Parser::handleDefinition() {
 void Parser::handleExtern() {
     if (auto ProtoAST = parseExtern()) {
         if (auto* ProtoIR = ProtoAST->codegen(codegen_)) {
-            // Print the LLVM IR declaration (`declare double @name(...)`).
+            /* Print the LLVM IR declaration (`declare double @name(...)`). */
             std::string ir;
             llvm::raw_string_ostream os(ir);
             ProtoIR->print(os);
@@ -465,14 +488,16 @@ void Parser::handleVariableDeclaration() {
 void Parser::handleTopLevelExpression() {
     if (auto FnAST = parseTopLevelExpression()) {
         if (auto* FnIR = FnAST->codegen(codegen_)) {
-            // Print the anonymous wrapper function IR (`define double @__anon_expr()`).
+            /* Print the anonymous wrapper function IR (`define double @__anon_expr()`). */
             std::string ir;
             llvm::raw_string_ostream os(ir);
             FnIR->print(os);
             std::fprintf(out_, "Read top-level expression:\n%s\n", ir.c_str());
 
-            // Remove the temporary anonymous function from the LLVM Module so future
-            // top-level expressions can reuse the `__anon_expr` name without colliding.
+            /*
+             * Remove the temporary anonymous function from the LLVM Module so future
+             * top-level expressions can reuse `__anon_expr` without colliding.
+             */
             FnIR->eraseFromParent();
         }
     } else {
@@ -494,7 +519,10 @@ void Parser::mainLoop(bool interactive) {
             case token_eof:
                 return;
             case ';':
-                // Prompt before reading the next token so interactive sessions don't stall silently.
+                /*
+                 * Prompt before reading the next token so interactive sessions
+                 * do not stall silently after statement separators.
+                 */
                 if (interactive) {
                     std::fprintf(out_, "ready> ");
                     std::fflush(out_);

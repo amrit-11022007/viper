@@ -1,13 +1,14 @@
 #include <cstdio>
 #include <string>
 #include <unistd.h>
-#include "lexer.h"
-#include "parser.h"
+
+#include "viper/lexer/lexer.h"
+#include "viper/parser/parser.h"
 
 int main(int argc, char* argv[]) {
     std::FILE* input = stdin;
-    bool closeInput = false; // Do not close stdin when Viper finishes.
-    bool interactive = isatty(fileno(stdin)) != 0; // Enable REPL prompts only for terminal input.
+    bool closeInput = false; /* Do not close stdin when Viper finishes. */
+    bool interactive = isatty(fileno(stdin)) != 0; /* Enable REPL prompts only for terminal input. */
 
     if (argc > 1) {
         std::string arg = argv[1];
