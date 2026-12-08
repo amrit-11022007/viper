@@ -9,6 +9,8 @@
 
 #include "viper/ast/expression.h"
 #include "viper/codegen/codegen_context.h"
+#include "viper/codegen/type.h"
+#include "viper/utils/error_logger.h"
 
 namespace viper {
 
@@ -29,21 +31,34 @@ bool AssignmentStatementAST::codegen(CodegenContext& ctx) {
     auto& namedValues = ctx.namedValues();
     auto it = namedValues.find(Name_);
     if (it != namedValues.end()) {
-        ctx.builder().CreateStore(value, it->second);
+        Type valueType = getValueType(value);
+        if (valueType != it->second.Vartype) {
+            ctx.logger().reportError("Cannot assign a value of a different type");
+            return false;
+        }
+        ctx.builder().CreateStore(value, it->second.Storage);
         return true;
     }
 
     if (llvm::GlobalVariable* global = ctx.module().getGlobalVariable(Name_)) {
+        auto typeIt = ctx.globalTypes().find(Name_);
+        Type globalType = (typeIt != ctx.globalTypes().end())
+            ? typeIt->second
+            : (global->getValueType()->isPointerTy() ? Type::getString() : Type::getDouble());
+        if (getValueType(value) != globalType) {
+            ctx.logger().reportError("Cannot assign a value of a different type");
+            return false;
+        }
         ctx.builder().CreateStore(value, global);
         return true;
     }
 
-    llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
-        llvm::Type::getDoubleTy(ctx.context()),
-        nullptr,
+    Type valueType = getValueType(value);
+    llvm::AllocaInst* storage = ctx.createEntryBlockAlloca(
+        getLLVMType(valueType, ctx.context()),
         Name_);
     ctx.builder().CreateStore(value, storage);
-    namedValues[Name_] = storage;
+    namedValues[Name_] = {storage, valueType};
     return true;
 }
 

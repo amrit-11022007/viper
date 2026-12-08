@@ -21,6 +21,9 @@ llvm::Value* UnaryExpressionAST::codegen(CodegenContext& ctx) {
     if (!OperandV) {
         return nullptr;
     }
+    if (OperandV->getType()->isPointerTy()) {
+        return ctx.logger().logErrorV("Unary operations require numeric values");
+    }
 
     switch (Op_) {
         case '!': {

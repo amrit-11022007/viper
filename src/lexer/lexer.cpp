@@ -13,6 +13,7 @@ void Lexer::setInput(std::FILE* in) {
     in_ = in;
     LastChar_ = ' ';
     IdentifierStr_.clear();
+    StringVal_.clear();
     NumVal_ = 0.0;
 }
 
@@ -90,6 +91,37 @@ int Lexer::getTok() {
 
         NumVal_ = std::strtod(NumStr.c_str(), nullptr);
         return token_number;
+    }
+
+    /* String literal: "..." with basic C-style escape sequences. */
+    if (LastChar_ == '"') {
+        StringVal_.clear();
+        LastChar_ = std::getc(in_);
+        while (LastChar_ != EOF && LastChar_ != '"') {
+            if (LastChar_ == '\\') {
+                LastChar_ = std::getc(in_);
+                if (LastChar_ == EOF) {
+                    return token_error;
+                }
+                switch (LastChar_) {
+                    case 'n': StringVal_ += '\n'; break;
+                    case 't': StringVal_ += '\t'; break;
+                    case 'r': StringVal_ += '\r'; break;
+                    case '\\': StringVal_ += '\\'; break;
+                    case '"': StringVal_ += '"'; break;
+                    default: StringVal_ += static_cast<char>(LastChar_); break;
+                }
+                LastChar_ = std::getc(in_);
+            } else {
+                StringVal_ += static_cast<char>(LastChar_);
+                LastChar_ = std::getc(in_);
+            }
+        }
+        if (LastChar_ != '"') {
+            return token_error;
+        }
+        LastChar_ = std::getc(in_);
+        return token_string;
     }
 
     /* Multi-character comparison and logical operators. */

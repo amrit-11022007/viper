@@ -316,6 +316,72 @@ void testIfElseIfElse() {
     std::fclose(devNull);
 }
 
+void testStringDataType() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "var greeting = \"hello\";\n"
+        "var empty = \"\";\n"
+        "fn useString(n) {\n"
+        "    var local = greeting;\n"
+        "    local = \"again\";\n"
+        "    greeting = local;\n"
+        "    for (var i = 0; i < n; i = i + 1) {\n"
+        "        var loopStr = \"iter\";\n"
+        "        loopStr = \"next\";\n"
+        "    }\n"
+        "    return 1;\n"
+        "}\n"
+        "fn shadowGlobal() {\n"
+        "    var greeting = 42;\n"
+        "    return greeting + 1;\n"
+        "}\n");
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+
+    std::string ir = parser.codegen().dumpIR();
+    assert(ir.find("@greeting") != std::string::npos);
+    assert(ir.find("@empty") != std::string::npos);
+    assert(ir.find("hello") != std::string::npos);
+    assert(ir.find("alloca ptr") != std::string::npos);
+    assert(ir.find("store ptr") != std::string::npos);
+    assert(ir.find("load ptr, ptr @greeting") != std::string::npos);
+
+    std::fclose(f);
+
+    /* Type-checking and string error handling tests (must report clean errors, not invalid IR). */
+    std::FILE* fErr = makeStringFile(
+        "var sg = \"hi\";\n"
+        "fn takesDouble(x) { return x; }\n"
+        "fn mismatchLocal() { var s = \"a\"; s = 1; return 0; }\n"
+        "fn mismatchNum() { var d = 1; d = \"a\"; return 0; }\n"
+        "fn mismatchGlobal() { sg = 2; return 0; }\n"
+        "fn retStr() { return \"a\"; }\n"
+        "fn binStr() { return \"a\" + 1; }\n"
+        "fn unaryStr() { return !\"a\"; }\n"
+        "fn logLhsStr() { return \"a\" && 1; }\n"
+        "fn logRhsStr() { return 1 && \"a\"; }\n"
+        "fn logOrRhsStr() { return 0 || \"a\"; }\n"
+        "fn ifStr() { if (\"a\") { return 1; } return 0; }\n"
+        "fn whileStr() { while (\"a\") { return 1; } return 0; }\n"
+        "fn doStr() { do { return 1; } while (\"a\"); }\n"
+        "fn forStr() { for (; \"a\"; ) { return 1; } return 0; }\n"
+        "fn callStr() { return takesDouble(\"a\"); }\n"
+        "fn sg() { return 1; }\n");
+    std::FILE* errOut = makeStringFile("");
+    viper::Lexer errLexer(fErr);
+    viper::Parser errParser(errLexer, devNull, errOut);
+    errParser.mainLoop(false);
+    assert(errParser.errorCount() == 15);
+    std::string errText = readStringFile(errOut);
+    assert(errText.find("Generated invalid LLVM IR") == std::string::npos);
+
+    std::fclose(fErr);
+    std::fclose(errOut);
+    std::fclose(devNull);
+}
+
 void testWhileLoop() {
     std::FILE* devNull = makeStringFile("");
     std::FILE* f = makeStringFile(
@@ -550,6 +616,7 @@ int main() {
     testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
     testTopLevelVariableDeclaration();
+    testStringDataType();
     testLogicalAndComparisonIR();
     testIfElseIfElse();
     testWhileLoop();

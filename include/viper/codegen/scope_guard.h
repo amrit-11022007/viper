@@ -3,6 +3,8 @@
 #include <map>
 #include <string>
 
+#include "viper/codegen/codegen_context.h"
+
 namespace llvm {
 class AllocaInst;
 } // namespace llvm
@@ -25,8 +27,8 @@ public:
     ScopeGuard& operator=(const ScopeGuard&) = delete;
 
 private:
-    std::map<std::string, llvm::AllocaInst*>& namedValues_;
-    std::map<std::string, llvm::AllocaInst*> saved_;
+    std::map<std::string, VariableInfo>& namedValues_;
+    std::map<std::string, VariableInfo> saved_;
 };
 
 } // namespace viper

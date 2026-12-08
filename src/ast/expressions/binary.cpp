@@ -25,6 +25,9 @@ llvm::Value* BinaryExpressionAST::codegen(CodegenContext& ctx) {
     if (!L || !R) {
         return nullptr;
     }
+    if (L->getType()->isPointerTy() || R->getType()->isPointerTy()) {
+        return ctx.logger().logErrorV("Binary operations require numeric values");
+    }
 
     /*
      * Because Viper has only one runtime type (64-bit double), convert the i1

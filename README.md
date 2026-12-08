@@ -4,10 +4,14 @@ Viper is an experimental programming language implemented in object-oriented C++
 
 ## Features
 
-- **Class-based architecture**: Clean separation across `Lexer`, `Parser`, `CodegenContext`, `ErrorLogger`, and the `ExpressionAST` / `PrototypeAST` / `FunctionAST` node hierarchy (no global mutable compiler or LLVM state).
-- **Lexer**: Recognizes `function`, `extern`, identifiers (`[a-zA-Z_][a-zA-Z0-9_]*`), floating-point numbers, `#` line comments, and single-character tokens.
-- **Recursive-descent & operator-precedence parser**: Supports parenthesized expressions, function calls, `extern` declarations, `function` definitions, top-level expressions, and binary operators (`<`, `+`, `-`, `*`, `/`).
-- **LLVM IR code generation**: Lowers AST nodes into verified LLVM IR (`double`-typed functions, arithmetic/comparison instructions, function calls, and `extern` declarations) via `LLVMContext`, `Module`, and `IRBuilder`.
+- **Class-based architecture**: Clean separation across `Lexer`, `Parser`, `CodegenContext`, `ScopeGuard`, `ErrorLogger`, `Type`, and the `ExpressionAST` / `StatementAST` / `PrototypeAST` / `FunctionAST` node hierarchy (no global mutable compiler or LLVM state).
+- **Types (`double` and `string`)**:
+  - `double`: 64-bit IEEE floating-point numbers (default numeric type, function parameter/return type, and condition/logical/arithmetic operand type).
+  - `string`: Double-quoted string literals (`"..."` with `\n`, `\t`, `\r`, `\\`, `\"` escape sequences) lowered to LLVM pointers (`ptr`) referencing null-terminated global string data.
+  - Variables (`var x = ...;` or local assignments) infer their type from their initializer or first assignment and enforce type consistency on reassignment.
+- **Lexer**: Recognizes keywords (`fn`, `extern`, `return`, `var`, `if`, `else`, `while`, `do`, `for`), identifiers (`[a-zA-Z_][a-zA-Z0-9_]*`), floating-point numbers, string literals, `#` line comments, comparison/logical operators (`<=`, `>=`, `==`, `!=`, `&&`, `||`), and single-character tokens.
+- **Recursive-descent & operator-precedence parser**: Supports `fn` definitions with `{ ... }` blocks, `extern` declarations, global and local `var` declarations, assignments, `return`, `if`/`else`, `while`, `do`-`while`, and `for` loops, parenthesized expressions, function calls, top-level expressions, unary `!`, and binary operators (`*`, `/`, `%`, `+`, `-`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `&&`, `||`). See [grammar.ebnf](grammar.ebnf) for the full EBNF specification.
+- **LLVM IR code generation**: Lowers AST nodes into verified LLVM IR (`double` and `ptr` storage, short-circuiting logical operations, control-flow CFGs, globals, and `extern` declarations) via `LLVMContext`, `Module`, and `IRBuilder`.
 - **Interactive REPL & file input**: Run interactively from a terminal (`ready> ` prompt), via stdin piping, or by passing a source file path.
 
 ## Project Structure
@@ -17,6 +21,7 @@ viper/
 ├── CMakeLists.txt
 ├── LICENSE
 ├── README.md
+├── grammar.ebnf
 ├── include/
 │   └── viper/
 │       ├── lexer/
@@ -24,6 +29,8 @@ viper/
 │       │   └── token.h
 │       ├── parser/
 │       │   └── parser.h
+│       ├── types/
+│       │   └── type.h
 │       ├── ast/
 │       │   ├── expression.h
 │       │   ├── statement.h
@@ -34,7 +41,8 @@ viper/
 │       ├── codegen/
 │       │   ├── codegen_context.h
 │       │   ├── scope_guard.h
-│       │   └── constant_eval.h
+│       │   ├── constant_eval.h
+│       │   └── type.h
 │       └── utils/
 │           └── error_logger.h
 ├── src/
@@ -44,13 +52,14 @@ viper/
 │   ├── parser/
 │   │   └── parser.cpp
 │   ├── ast/
-│   │   ├── expressions/
-│   │   ├── statements/
-│   │   └── functions/
+│   │   ├── expressions/    # binary, call, logical, number, string, unary, variable
+│   │   ├── statements/     # assignment, block, conditional, declaration, loop, return
+│   │   └── functions/      # function, prototype
 │   ├── codegen/
 │   │   ├── codegen_context.cpp
 │   │   ├── scope_guard.cpp
-│   │   └── constant_eval.cpp
+│   │   ├── constant_eval.cpp
+│   │   └── type.cpp
 │   └── utils/
 │       └── error_logger.cpp
 └── tests/
@@ -98,13 +107,25 @@ ready> extern sin(x);
 Read extern:
 declare double @sin(double)
 
-ready> function compute(a b) a + sin(b) * 2;
+ready> var greeting = "hello";
+Read variable declaration:
+@greeting = global ptr @greeting.str
+ready> fn compute(a, b) { var msg = greeting; return a + sin(b) * 2; }
 Read function definition:
 define double @compute(double %a, double %b) {
 entry:
-  %calltmp = call double @sin(double %b)
+  %msg = alloca ptr, align 8
+  %b2 = alloca double, align 8
+  %a1 = alloca double, align 8
+  store double %a, ptr %a1, align 8
+  store double %b, ptr %b2, align 8
+  %greeting = load ptr, ptr @greeting, align 8
+  store ptr %greeting, ptr %msg, align 8
+  %a3 = load double, ptr %a1, align 8
+  %b4 = load double, ptr %b2, align 8
+  %calltmp = call double @sin(double %b4)
   %multmp = fmul double %calltmp, 2.000000e+00
-  %addtmp = fadd double %a, %multmp
+  %addtmp = fadd double %a3, %multmp
   ret double %addtmp
 }
 
@@ -122,7 +143,7 @@ entry:
 ```bash
 ./build/viper path/to/program.vp
 # or
-printf "function add(x y) x + y;\nadd(3, 4);\n" | ./build/viper
+printf "fn add(x, y) { return x + y; }\nadd(3, 4);\n" | ./build/viper
 ```
 
 ## License

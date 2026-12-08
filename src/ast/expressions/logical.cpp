@@ -35,6 +35,9 @@ llvm::Value* LogicalExpressionAST::codegen(CodegenContext& ctx) {
     if (!L) {
         return nullptr;
     }
+    if (L->getType()->isPointerTy()) {
+        return ctx.logger().logErrorV("Logical operations require numeric values");
+    }
 
     /*
      * Short-circuiting CFG for `&&` and `||`:
@@ -63,6 +66,9 @@ llvm::Value* LogicalExpressionAST::codegen(CodegenContext& ctx) {
     llvm::Value* R = RHS_->codegen(ctx);
     if (!R) {
         return nullptr;
+    }
+    if (R->getType()->isPointerTy()) {
+        return ctx.logger().logErrorV("Logical operations require numeric values");
     }
     llvm::Value* RCond = Builder.CreateFCmpONE(R, Zero, "tobool");
     llvm::Value* RBool = Builder.CreateUIToFP(

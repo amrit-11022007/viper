@@ -51,6 +51,7 @@ public:
 
 private:
     std::unique_ptr<ExpressionAST> parseNumberExpression();
+    std::unique_ptr<ExpressionAST> parseStringExpression();
     std::unique_ptr<ExpressionAST> parseParentExpression();
     std::unique_ptr<ExpressionAST> parseIdentifierExpression();
     std::unique_ptr<ExpressionAST> parsePrimary();

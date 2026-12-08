@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Module.h>
 
@@ -36,10 +37,16 @@ llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
     /* Codegen each argument expression in order and collect its SSA Value*. */
     std::vector<llvm::Value*> ArgsV;
     ArgsV.reserve(Args_.size());
-    for (const auto& Arg : Args_) {
-        llvm::Value* ArgV = Arg->codegen(ctx);
+    llvm::FunctionType* fnType = CalleeF->getFunctionType();
+    for (std::size_t i = 0; i < Args_.size(); ++i) {
+        llvm::Value* ArgV = Args_[i]->codegen(ctx);
         if (!ArgV) {
             return nullptr;
+        }
+        if (ArgV->getType() != fnType->getParamType(i)) {
+            std::string msg = "Type mismatch in argument " + std::to_string(i + 1) +
+                              " passed to function: " + Callee_;
+            return ctx.logger().logErrorV(msg.c_str());
         }
         ArgsV.push_back(ArgV);
     }

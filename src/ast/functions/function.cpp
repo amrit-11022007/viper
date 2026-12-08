@@ -14,6 +14,7 @@
 #include "viper/ast/prototype.h"
 #include "viper/ast/statements.h"
 #include "viper/codegen/codegen_context.h"
+#include "viper/codegen/type.h"
 #include "viper/utils/error_logger.h"
 
 namespace viper {
@@ -65,12 +66,11 @@ llvm::Function* FunctionAST::codegen(CodegenContext& ctx) {
     ctx.namedValues().clear();
     for (auto& arg : TheFunction->args()) {
         std::string name = std::string(arg.getName());
-        llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
+        llvm::AllocaInst* storage = ctx.createEntryBlockAlloca(
             llvm::Type::getDoubleTy(ctx.context()),
-            nullptr,
             name);
         ctx.builder().CreateStore(&arg, storage);
-        ctx.namedValues()[name] = storage;
+        ctx.namedValues()[name] = {storage, Type::getDouble()};
     }
 
     /* Emit IR for the function body block; clean up the incomplete function on error. */

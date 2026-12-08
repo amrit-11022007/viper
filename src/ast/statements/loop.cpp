@@ -2,9 +2,7 @@
 
 #include <utility>
 
-#include <llvm/ADT/APFloat.h>
 #include <llvm/IR/BasicBlock.h>
-#include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 
 #include "viper/ast/expression.h"
@@ -34,13 +32,10 @@ bool WhileStatementAST::codegen(CodegenContext& ctx) {
     Builder.CreateBr(CondBB);
 
     Builder.SetInsertPoint(CondBB);
-    llvm::Value* CondV = Condition_->codegen(ctx);
+    llvm::Value* CondV = ctx.emitNumericCondition(Condition_->codegen(ctx), "whilecond");
     if (!CondV) {
         return false;
     }
-
-    CondV = Builder.CreateFCmpONE(
-        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "whilecond");
 
     llvm::BasicBlock* BodyBB = llvm::BasicBlock::Create(Context, "while.body", TheFunction);
     llvm::BasicBlock* EndBB = llvm::BasicBlock::Create(Context, "while.end", TheFunction);
@@ -99,13 +94,10 @@ bool DoWhileStatementAST::codegen(CodegenContext& ctx) {
 
     CondBB->moveAfter(Builder.GetInsertBlock());
     Builder.SetInsertPoint(CondBB);
-    llvm::Value* CondV = Condition_->codegen(ctx);
+    llvm::Value* CondV = ctx.emitNumericCondition(Condition_->codegen(ctx), "dowhilecond");
     if (!CondV) {
         return false;
     }
-
-    CondV = Builder.CreateFCmpONE(
-        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "dowhilecond");
 
     llvm::BasicBlock* EndBB = llvm::BasicBlock::Create(Context, "dowhile.end", TheFunction);
     Builder.CreateCondBr(CondV, BodyBB, EndBB);
@@ -151,12 +143,10 @@ bool ForStatementAST::codegen(CodegenContext& ctx) {
     llvm::BasicBlock* EndBB = llvm::BasicBlock::Create(Context, "for.end", TheFunction);
 
     if (Condition_) {
-        llvm::Value* CondV = Condition_->codegen(ctx);
+        llvm::Value* CondV = ctx.emitNumericCondition(Condition_->codegen(ctx), "forcond");
         if (!CondV) {
             return false;
         }
-        CondV = Builder.CreateFCmpONE(
-            CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "forcond");
         Builder.CreateCondBr(CondV, BodyBB, EndBB);
     } else {
         Builder.CreateBr(BodyBB);

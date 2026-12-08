@@ -2,9 +2,7 @@
 
 #include <utility>
 
-#include <llvm/ADT/APFloat.h>
 #include <llvm/IR/BasicBlock.h>
-#include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 
 #include "viper/ast/expression.h"
@@ -26,13 +24,10 @@ bool IfStatementAST::codegen(CodegenContext& ctx) {
     auto& Builder = ctx.builder();
     auto& Context = ctx.context();
 
-    llvm::Value* CondV = Condition_->codegen(ctx);
+    llvm::Value* CondV = ctx.emitNumericCondition(Condition_->codegen(ctx), "ifcond");
     if (!CondV) {
         return false;
     }
-
-    CondV = Builder.CreateFCmpONE(
-        CondV, llvm::ConstantFP::get(Context, llvm::APFloat(0.0)), "ifcond");
 
     llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
 

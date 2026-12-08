@@ -11,8 +11,10 @@
 #include <llvm/IR/Type.h>
 
 #include "viper/ast/expression.h"
+#include "viper/ast/expressions.h"
 #include "viper/codegen/codegen_context.h"
 #include "viper/codegen/constant_eval.h"
+#include "viper/codegen/type.h"
 #include "viper/utils/error_logger.h"
 
 namespace viper {
@@ -36,12 +38,12 @@ bool VariableDeclarationAST::codegen(CodegenContext& ctx) {
         return false;
     }
 
-    llvm::AllocaInst* storage = ctx.builder().CreateAlloca(
-        llvm::Type::getDoubleTy(ctx.context()),
-        nullptr,
+    Type valueType = getValueType(value);
+    llvm::AllocaInst* storage = ctx.createEntryBlockAlloca(
+        getLLVMType(valueType, ctx.context()),
         Name_);
     ctx.builder().CreateStore(value, storage);
-    namedValues[Name_] = storage;
+    namedValues[Name_] = {storage, valueType};
     return true;
 }
 
@@ -50,6 +52,28 @@ bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
         std::string msg = "Variable '" + Name_ + "' is already declared";
         ctx.logger().reportError(msg.c_str());
         return false;
+    }
+
+    if (const auto* stringInitializer =
+            dynamic_cast<const StringExpressionAST*>(Initializer_.get())) {
+        auto* chars = llvm::ConstantDataArray::getString(
+            ctx.context(), stringInitializer->getValue(), true);
+        auto* charsGlobal = new llvm::GlobalVariable(
+            ctx.module(),
+            chars->getType(),
+            true,
+            llvm::GlobalValue::PrivateLinkage,
+            chars,
+            Name_ + ".str");
+        new llvm::GlobalVariable(
+            ctx.module(),
+            getLLVMType(Type::getString(), ctx.context()),
+            false,
+            llvm::GlobalValue::ExternalLinkage,
+            charsGlobal,
+            Name_);
+        ctx.globalTypes()[Name_] = Type::getString();
+        return true;
     }
 
     double value = 0.0;
@@ -66,6 +90,7 @@ bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
         llvm::GlobalValue::ExternalLinkage,
         initializer,
         Name_);
+    ctx.globalTypes()[Name_] = Type::getDouble();
     return true;
 }
 

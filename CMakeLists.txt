@@ -26,6 +26,7 @@ add_library(viper_lib STATIC
     src/lexer/lexer.cpp
     src/parser/parser.cpp
     src/ast/expressions/number.cpp
+    src/ast/expressions/string.cpp
     src/ast/expressions/variable.cpp
     src/ast/expressions/binary.cpp
     src/ast/expressions/unary.cpp
@@ -42,6 +43,7 @@ add_library(viper_lib STATIC
     src/codegen/codegen_context.cpp
     src/codegen/scope_guard.cpp
     src/codegen/constant_eval.cpp
+    src/codegen/type.cpp
     src/utils/error_logger.cpp
 )
 

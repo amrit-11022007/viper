@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "viper/ast/expression.h"
@@ -27,6 +28,16 @@ public:
 
 private:
     double val_;
+};
+
+class StringExpressionAST : public ExpressionAST {
+public:
+    explicit StringExpressionAST(std::string Value) : Value_(std::move(Value)) {}
+    ~StringExpressionAST() override = default;
+    const std::string& getValue() const { return Value_; }
+    llvm::Value* codegen(CodegenContext& ctx) override;
+private:
+    std::string Value_;
 };
 
 /*

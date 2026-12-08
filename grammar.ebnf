@@ -1,9 +1,17 @@
 (*
  * Viper Programming Language Grammar (EBNF)
  *
- * All runtime values in Viper are 64-bit IEEE floating-point numbers (double).
- * Logical and comparison expressions evaluate to 1.0 (true) or 0.0 (false),
- * and any non-zero value is treated as truthy in conditions and logical ops.
+ * Viper supports two value types:
+ *   - double: 64-bit IEEE floating-point numbers. Logical and comparison
+ *     expressions evaluate to 1.0 (true) or 0.0 (false), and any non-zero
+ *     numeric value is treated as truthy in conditions and logical ops.
+ *   - string: Double-quoted character strings lowered to LLVM pointers (ptr)
+ *     referencing null-terminated global string data.
+ *
+ * Variables infer their type from their initializer or first assignment and
+ * must retain that type on subsequent reassignments. Function parameters,
+ * return values, conditions, and arithmetic/comparison/logical/unary ops
+ * currently operate on double values.
  *)
 
 (* ========================================================================== *)
@@ -24,7 +32,7 @@ extern_decl     = "extern" , prototype , [ ";" ] ;
 
 prototype       = IDENTIFIER , "(" , [ IDENTIFIER , { "," , IDENTIFIER } ] , ")" ;
 
-(* Top-level variable initializer must be a constant expression at codegen. *)
+(* Top-level variable initializer must be a constant double expression or string literal at codegen. *)
 global_var_decl = var_decl , ";" ;
 
 top_level_expr  = expression , [ ";" ] ;
@@ -91,6 +99,7 @@ unary           = "!" , unary
 primary         = call_expr
                 | IDENTIFIER
                 | NUMBER
+                | STRING
                 | "(" , expression , ")" ;
 
 call_expr       = IDENTIFIER , "(" , [ expression , { "," , expression } ] , ")" ;
@@ -110,6 +119,10 @@ IDENTIFIER      = ( LETTER | "_" ) , { LETTER | DIGIT | "_" } ;
 
 NUMBER          = DIGIT , { DIGIT } , [ "." , { DIGIT } ]
                 | "." , DIGIT , { DIGIT } ;
+
+STRING          = '"' , { ESCAPE_SEQ | STRING_CHAR } , '"' ;
+ESCAPE_SEQ      = "\" , ( "n" | "t" | "r" | "\" | '"' | ANY_CHAR ) ;
+(* STRING_CHAR is any character other than '"' or '\' before EOF. *)
 
 LETTER          = "a" .. "z" | "A" .. "Z" ;
 DIGIT           = "0" .. "9" ;

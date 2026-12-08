@@ -78,6 +78,12 @@ std::unique_ptr<ExpressionAST> Parser::parseNumberExpression() {
     return Result;
 }
 
+std::unique_ptr<ExpressionAST> Parser::parseStringExpression() {
+    auto Result = std::make_unique<StringExpressionAST>(lexer_.stringValue());
+    getNextToken();
+    return Result;
+}
+
 std::unique_ptr<ExpressionAST> Parser::parseParentExpression() {
     getNextToken(); /* eat '(' */
     auto V = parseExpression();
@@ -132,8 +138,12 @@ std::unique_ptr<ExpressionAST> Parser::parsePrimary() {
             return parseIdentifierExpression();
         case token_number:
             return parseNumberExpression();
+        case token_string:
+            return parseStringExpression();
         case '(':
             return parseParentExpression();
+        case token_error:
+            return logger_.logError("unterminated string literal");
         default:
             return logger_.logError("unknown token when expecting an expression");
     }

@@ -154,6 +154,30 @@ void testForAndDoWhileParsing() {
     std::fclose(devNull);
 }
 
+void testStringLiteralParsing() {
+    std::FILE* devNull = makeStringFile("");
+    std::FILE* f = makeStringFile(
+        "var g = \"hello\";\n"
+        "fn useStr() {\n"
+        "    var s = \"world\";\n"
+        "    s = \"updated\";\n"
+        "    return 1;\n"
+        "}\n");
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, devNull, devNull);
+    parser.mainLoop(false);
+    assert(parser.errorCount() == 0);
+    std::fclose(f);
+
+    std::FILE* fBad = makeStringFile("var broken = \"unterminated");
+    viper::Lexer badLexer(fBad);
+    viper::Parser badParser(badLexer, devNull, devNull);
+    badParser.mainLoop(false);
+    assert(badParser.errorCount() >= 1);
+    std::fclose(fBad);
+    std::fclose(devNull);
+}
+
 void testParserErrors() {
     std::FILE* f = makeStringFile(
         "fn bad(x 123) { return x; }\n"
@@ -192,6 +216,7 @@ int main() {
     testParserPrecedenceAndAst();
     testLogicalAndComparisonPrecedence();
     testForAndDoWhileParsing();
+    testStringLiteralParsing();
     testParserErrors();
     std::printf("All Viper parser tests passed.\n");
     return 0;

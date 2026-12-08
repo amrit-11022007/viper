@@ -7,6 +7,7 @@
 
 #include "viper/codegen/codegen_context.h"
 #include "viper/utils/error_logger.h"
+#include "viper/codegen/type.h"
 
 namespace viper {
 
@@ -22,14 +23,17 @@ llvm::Value* VariableExpressionAST::codegen(CodegenContext& ctx) {
     auto it = ctx.namedValues().find(Name_);
     if (it != ctx.namedValues().end()) {
         return ctx.builder().CreateLoad(
-            llvm::Type::getDoubleTy(ctx.context()),
-            it->second,
+            getLLVMType(it->second.Vartype, ctx.context()),
+            it->second.Storage,
             Name_.c_str());
     }
 
     if (llvm::GlobalVariable* global = ctx.module().getGlobalVariable(Name_)) {
+        Type type = ctx.globalTypes().count(Name_)
+            ? ctx.globalTypes().at(Name_)
+            : Type::getDouble();
         return ctx.builder().CreateLoad(
-            llvm::Type::getDoubleTy(ctx.context()),
+            getLLVMType(type, ctx.context()),
             global,
             Name_.c_str());
     }

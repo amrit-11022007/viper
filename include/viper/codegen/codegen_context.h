@@ -6,13 +6,22 @@
 
 #include <llvm/IR/IRBuilder.h>
 
+#include "viper/types/type.h"
+
 namespace llvm {
 class AllocaInst;
 class LLVMContext;
 class Module;
+class Type;
+class Value;
 } // namespace llvm
 
 namespace viper {
+
+struct VariableInfo {
+    llvm::AllocaInst* Storage = nullptr;
+    Type Vartype = Type::getDouble();
+};
 
 class ErrorLogger;
 
@@ -39,9 +48,16 @@ public:
      * Symbol table mapping parameter and local variable names in the current
      * function to their stack-allocated llvm::AllocaInst* slots.
      */
-    std::map<std::string, llvm::AllocaInst*>& namedValues() { return namedValues_; }
+    std::map<std::string, VariableInfo>& namedValues() { return namedValues_; }
+    std::map<std::string, Type>& globalTypes() { return globalTypes_; }
 
     ErrorLogger& logger() { return logger_; }
+
+    /* Creates an `alloca` at the start of the current function's entry block. */
+    llvm::AllocaInst* createEntryBlockAlloca(llvm::Type* type, const std::string& name);
+
+    /* Validates a numeric condition value and converts it to an i1 boolean. */
+    llvm::Value* emitNumericCondition(llvm::Value* cond, const char* name);
 
     /* Serializes the entire LLVM Module into human-readable LLVM IR text. */
     std::string dumpIR() const;
@@ -55,7 +71,8 @@ private:
     std::unique_ptr<llvm::LLVMContext> context_;
     std::unique_ptr<llvm::Module> module_;
     std::unique_ptr<llvm::IRBuilder<>> builder_;
-    std::map<std::string, llvm::AllocaInst*> namedValues_;
+    std::map<std::string, VariableInfo> namedValues_;
+    std::map<std::string, Type> globalTypes_;
 };
 
 } // namespace viper

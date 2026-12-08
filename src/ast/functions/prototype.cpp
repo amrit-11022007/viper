@@ -37,6 +37,11 @@ llvm::Function* PrototypeAST::codegen(CodegenContext& ctx) {
         return Existing;
     }
 
+    if (ctx.module().getNamedValue(Name_)) {
+        std::string msg = "Symbol '" + Name_ + "' is already declared";
+        return ctx.logger().logErrorFn(msg.c_str());
+    }
+
     /* Create a vector of N LLVM `double` types, one for each parameter in the prototype. */
     std::vector<llvm::Type*> Doubles(Args_.size(), llvm::Type::getDoubleTy(ctx.context()));
 

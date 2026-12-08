@@ -4,6 +4,7 @@
 
 #include "viper/ast/expression.h"
 #include "viper/codegen/codegen_context.h"
+#include "viper/utils/error_logger.h"
 
 namespace viper {
 
@@ -16,6 +17,10 @@ bool ReturnStatementAST::codegen(CodegenContext& ctx) {
     /* Evaluate the return expression and terminate the current BasicBlock with `ret`. */
     llvm::Value* value = Value_->codegen(ctx);
     if (!value) {
+        return false;
+    }
+    if (value->getType()->isPointerTy()) {
+        ctx.logger().reportError("String values cannot be returned from the current double functions");
         return false;
     }
     ctx.builder().CreateRet(value);

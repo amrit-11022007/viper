@@ -162,10 +162,35 @@ void testLexerTokens() {
     std::fclose(fForDo);
 }
 
+void testStringLiteral() {
+    std::FILE* f = makeStringFile("\"hello\\n\\t\\r\\\\\\\"world\" \"\";\n");
+    viper::Lexer lexer(f);
+    assert(lexer.getTok() == viper::token_string);
+    assert(lexer.stringValue() == "hello\n\t\r\\\"world");
+    assert(lexer.getTok() == viper::token_string);
+    assert(lexer.stringValue().empty());
+    assert(lexer.getTok() == ';');
+    assert(lexer.getTok() == viper::token_eof);
+    std::fclose(f);
+
+    std::FILE* fUnterm = makeStringFile("\"unterminated");
+    viper::Lexer untermLexer(fUnterm);
+    assert(untermLexer.getTok() == viper::token_error);
+    assert(untermLexer.getTok() == viper::token_eof);
+    std::fclose(fUnterm);
+
+    std::FILE* fUntermEscape = makeStringFile("\"unterminated\\");
+    viper::Lexer untermEscLexer(fUntermEscape);
+    assert(untermEscLexer.getTok() == viper::token_error);
+    assert(untermEscLexer.getTok() == viper::token_eof);
+    std::fclose(fUntermEscape);
+}
+
 } // namespace
 
 int main() {
     testLexerTokens();
+    testStringLiteral();
     std::printf("All Viper lexer tests passed.\n");
     return 0;
 }
