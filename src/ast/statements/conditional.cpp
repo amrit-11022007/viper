@@ -29,6 +29,7 @@ bool IfStatementAST::codegen(CodegenContext& ctx) {
         return false;
     }
 
+    /* Retrieve the enclosing llvm::Function* to attach new BasicBlocks to it. */
     llvm::Function* TheFunction = Builder.GetInsertBlock()->getParent();
 
     llvm::BasicBlock* ThenBB = llvm::BasicBlock::Create(Context, "if.then", TheFunction);
@@ -40,15 +41,18 @@ bool IfStatementAST::codegen(CodegenContext& ctx) {
      */
     llvm::BasicBlock* MergeBB = Else_ ? nullptr : llvm::BasicBlock::Create(Context, "if.end", TheFunction);
 
+    /* Emit conditional branch (`br i1 %ifcond, label %if.then, label %if.else`). */
     Builder.CreateCondBr(CondV, ThenBB, Else_ ? ElseBB : MergeBB);
 
     Builder.SetInsertPoint(ThenBB);
     {
+        /* ScopeGuard snapshots and restores local variables across branch blocks. */
         ScopeGuard branchScope(ctx);
         if (!Then_->codegen(ctx)) {
             return false;
         }
     }
+    /* Only emit a fallthrough branch if the branch did not already `return`. */
     const bool thenTerminated = Builder.GetInsertBlock()->hasTerminator();
     if (!thenTerminated) {
         if (!MergeBB) {
@@ -59,6 +63,7 @@ bool IfStatementAST::codegen(CodegenContext& ctx) {
 
     bool elseTerminated = false;
     if (Else_) {
+        /* Place ElseBB after whatever nested blocks Then_ generated for clean IR order. */
         ElseBB->moveAfter(Builder.GetInsertBlock());
         Builder.SetInsertPoint(ElseBB);
         {

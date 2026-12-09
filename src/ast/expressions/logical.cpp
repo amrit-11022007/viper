@@ -51,6 +51,7 @@ llvm::Value* LogicalExpressionAST::codegen(CodegenContext& ctx) {
     llvm::BasicBlock* LHSBlock = Builder.GetInsertBlock();
 
     const bool isAnd = (Op_ == token_logical_and);
+    /* Create BasicBlocks attached to TheFunction for RHS evaluation and merge. */
     llvm::BasicBlock* RHSBB = llvm::BasicBlock::Create(
         Context, isAnd ? "and.rhs" : "or.rhs", TheFunction);
     llvm::BasicBlock* MergeBB = llvm::BasicBlock::Create(
@@ -73,11 +74,18 @@ llvm::Value* LogicalExpressionAST::codegen(CodegenContext& ctx) {
     llvm::Value* RCond = Builder.CreateFCmpONE(R, Zero, "tobool");
     llvm::Value* RBool = Builder.CreateUIToFP(
         RCond, llvm::Type::getDoubleTy(Context), "booltmp");
+    /* Re-read the insert block because nested short-circuiting may have changed it. */
     llvm::BasicBlock* RHSFinalBlock = Builder.GetInsertBlock();
     Builder.CreateBr(MergeBB);
 
+    /* Keep MergeBB ordered after RHSFinalBlock in IR output, then emit PHI node. */
     MergeBB->moveAfter(RHSFinalBlock);
     Builder.SetInsertPoint(MergeBB);
+    /*
+     * PHINode selects the SSA value based on which predecessor BasicBlock
+     * branched into MergeBB: the short-circuit constant from LHSBlock, or RBool
+     * from RHSFinalBlock.
+     */
     llvm::PHINode* PN = Builder.CreatePHI(
         llvm::Type::getDoubleTy(Context), 2, isAnd ? "andtmp" : "ortmp");
 

@@ -34,7 +34,7 @@ llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
         return ctx.logger().logErrorV(msg.c_str());
     }
 
-    /* Codegen each argument expression in order and collect its SSA Value*. */
+    /* Codegen each argument expression in order and check its LLVM Type against FunctionType. */
     std::vector<llvm::Value*> ArgsV;
     ArgsV.reserve(Args_.size());
     llvm::FunctionType* fnType = CalleeF->getFunctionType();
@@ -51,6 +51,7 @@ llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
         ArgsV.push_back(ArgV);
     }
 
+    /* IRBuilder::CreateCall emits a `call` instruction invoking CalleeF with ArgsV. */
     return ctx.builder().CreateCall(CalleeF, ArgsV, "calltmp");
 }
 

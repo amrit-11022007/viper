@@ -30,6 +30,9 @@ private:
     double val_;
 };
 
+/*
+ * String literal node (lowered to an opaque LLVM `ptr` to global constant bytes).
+ */
 class StringExpressionAST : public ExpressionAST {
 public:
     explicit StringExpressionAST(std::string Value) : Value_(std::move(Value)) {}

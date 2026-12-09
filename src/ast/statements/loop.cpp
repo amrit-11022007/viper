@@ -29,6 +29,7 @@ bool WhileStatementAST::codegen(CodegenContext& ctx) {
      *                       \--(false)--> while.end
      */
     llvm::BasicBlock* CondBB = llvm::BasicBlock::Create(Context, "while.cond", TheFunction);
+    /* LLVM requires an explicit unconditional `br` between BasicBlocks. */
     Builder.CreateBr(CondBB);
 
     Builder.SetInsertPoint(CondBB);
@@ -50,10 +51,12 @@ bool WhileStatementAST::codegen(CodegenContext& ctx) {
         }
     }
 
+    /* Loop back to while.cond unless the body terminated with `return`. */
     if (!Builder.GetInsertBlock()->hasTerminator()) {
         Builder.CreateBr(CondBB);
     }
 
+    /* Reorder while.end after any nested blocks emitted inside the loop body. */
     EndBB->moveAfter(Builder.GetInsertBlock());
     Builder.SetInsertPoint(EndBB);
     return true;
@@ -129,6 +132,7 @@ bool ForStatementAST::codegen(CodegenContext& ctx) {
      *   entry -> (init) -> for.cond --(true)--> for.body -> (for.step) -> for.cond
      *                               \--(false)--> for.end
      */
+    /* Run optional loop initializer (`var i = 0` or `i = 0`) in loopHeaderScope. */
     ScopeGuard loopHeaderScope(ctx);
 
     if (Init_ && !Init_->codegen(ctx)) {
@@ -149,6 +153,7 @@ bool ForStatementAST::codegen(CodegenContext& ctx) {
         }
         Builder.CreateCondBr(CondV, BodyBB, EndBB);
     } else {
+        /* Omitted condition `for (...;;...)` is an unconditional loop into for.body. */
         Builder.CreateBr(BodyBB);
     }
 

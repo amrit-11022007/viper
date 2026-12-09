@@ -23,6 +23,7 @@ bool ReturnStatementAST::codegen(CodegenContext& ctx) {
         ctx.logger().reportError("String values cannot be returned from the current double functions");
         return false;
     }
+    /* IRBuilder::CreateRet emits the `ret double ...` BasicBlock terminator. */
     ctx.builder().CreateRet(value);
     return true;
 }

@@ -31,6 +31,15 @@ class ErrorLogger;
  */
 class CodegenContext {
 public:
+    /*
+     * Bundles an LLVM Module with its owning LLVMContext so ownership can be
+     * transferred together to ViperJIT via ThreadSafeModule.
+     */
+    struct CompiledModule {
+        std::unique_ptr<llvm::Module> module;
+        std::unique_ptr<llvm::LLVMContext> context;
+    };
+
     explicit CodegenContext(ErrorLogger& logger,
                             const std::string& moduleName = "viper jit");
     ~CodegenContext();
@@ -59,11 +68,19 @@ public:
     /* Validates a numeric condition value and converts it to an i1 boolean. */
     llvm::Value* emitNumericCondition(llvm::Value* cond, const char* name);
 
+    /*
+     * Transfers the current Module and LLVMContext to the caller and resets
+     * this CodegenContext to a fresh LLVMContext/Module/IRBuilder, preserving
+     * known global variable types as external declarations in the new Module.
+     */
+    CompiledModule takeModuleAndReset();
+
     /* Serializes the entire LLVM Module into human-readable LLVM IR text. */
     std::string dumpIR() const;
 
 private:
     ErrorLogger& logger_;
+    std::string moduleName_;
     /*
      * Declaration order matters: Module and IRBuilder hold references to LLVMContext,
      * so context_ must be declared first to be destroyed last.

@@ -19,7 +19,7 @@ separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
 if(LLVM_LINK_LLVM_DYLIB)
     set(VIPER_LLVM_LIBS LLVM)
 else()
-    llvm_map_components_to_libnames(VIPER_LLVM_LIBS core support)
+    llvm_map_components_to_libnames(VIPER_LLVM_LIBS core support orcjit native)
 endif()
 
 add_library(viper_lib STATIC
@@ -44,6 +44,7 @@ add_library(viper_lib STATIC
     src/codegen/scope_guard.cpp
     src/codegen/constant_eval.cpp
     src/codegen/type.cpp
+    src/jit/jit.cpp
     src/utils/error_logger.cpp
 )
 
@@ -68,6 +69,10 @@ target_link_libraries(viper_lib
         ${VIPER_LLVM_LIBS}
 )
 
+if(UNIX AND NOT APPLE)
+    target_link_libraries(viper_lib PUBLIC m)
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(viper_lib PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -77,6 +82,7 @@ add_executable(viper
 )
 
 target_link_libraries(viper PRIVATE viper_lib)
+set_target_properties(viper PROPERTIES ENABLE_EXPORTS ON)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(viper PRIVATE -Wall -Wextra -Wpedantic)
@@ -96,3 +102,4 @@ endfunction()
 viper_add_test_executable(viper_lexer_tests tests/lexer/test_lexer.cpp)
 viper_add_test_executable(viper_parser_tests tests/parser/test_parser.cpp)
 viper_add_test_executable(viper_codegen_tests tests/codegen/test_codegen.cpp)
+viper_add_test_executable(viper_jit_tests tests/jit/test_jit.cpp)

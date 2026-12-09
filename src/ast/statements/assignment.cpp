@@ -36,12 +36,15 @@ bool AssignmentStatementAST::codegen(CodegenContext& ctx) {
             ctx.logger().reportError("Cannot assign a value of a different type");
             return false;
         }
+        /* IRBuilder::CreateStore emits a `store` instruction into the AllocaInst slot. */
         ctx.builder().CreateStore(value, it->second.Storage);
         return true;
     }
 
+    /* Fall back to a module-level GlobalVariable if no local variable matches. */
     if (llvm::GlobalVariable* global = ctx.module().getGlobalVariable(Name_)) {
         auto typeIt = ctx.globalTypes().find(Name_);
+        /* GlobalVariable::getValueType() returns the stored value type (not `ptr`). */
         Type globalType = (typeIt != ctx.globalTypes().end())
             ? typeIt->second
             : (global->getValueType()->isPointerTy() ? Type::getString() : Type::getDouble());
@@ -53,6 +56,7 @@ bool AssignmentStatementAST::codegen(CodegenContext& ctx) {
         return true;
     }
 
+    /* Implicitly declare a new local stack slot in the entry block on first assignment. */
     Type valueType = getValueType(value);
     llvm::AllocaInst* storage = ctx.createEntryBlockAlloca(
         getLLVMType(valueType, ctx.context()),

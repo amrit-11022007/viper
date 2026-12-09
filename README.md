@@ -12,6 +12,7 @@ Viper is an experimental programming language implemented in object-oriented C++
 - **Lexer**: Recognizes keywords (`fn`, `extern`, `return`, `var`, `if`, `else`, `while`, `do`, `for`), identifiers (`[a-zA-Z_][a-zA-Z0-9_]*`), floating-point numbers, string literals, `#` line comments, comparison/logical operators (`<=`, `>=`, `==`, `!=`, `&&`, `||`), and single-character tokens.
 - **Recursive-descent & operator-precedence parser**: Supports `fn` definitions with `{ ... }` blocks, `extern` declarations, global and local `var` declarations, assignments, `return`, `if`/`else`, `while`, `do`-`while`, and `for` loops, parenthesized expressions, function calls, top-level expressions, unary `!`, and binary operators (`*`, `/`, `%`, `+`, `-`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `&&`, `||`). See [grammar.ebnf](grammar.ebnf) for the full EBNF specification.
 - **LLVM IR code generation**: Lowers AST nodes into verified LLVM IR (`double` and `ptr` storage, short-circuiting logical operations, control-flow CFGs, globals, and `extern` declarations) via `LLVMContext`, `Module`, and `IRBuilder`.
+- **LLVM ORC JIT execution**: Compiles generated modules into native machine code for interactive expressions, functions, globals, `extern` calls, and `main()` entry points. Temporary expression modules are unloaded after evaluation.
 - **Interactive REPL & file input**: Run interactively from a terminal (`ready> ` prompt), via stdin piping, or by passing a source file path.
 
 ## Project Structure
@@ -60,6 +61,8 @@ viper/
 │   │   ├── scope_guard.cpp
 │   │   ├── constant_eval.cpp
 │   │   └── type.cpp
+│   ├── jit/
+│   │   └── jit.cpp
 │   └── utils/
 │       └── error_logger.cpp
 └── tests/
@@ -67,8 +70,10 @@ viper/
     │   └── test_lexer.cpp
     ├── parser/
     │   └── test_parser.cpp
-    └── codegen/
-        └── test_codegen.cpp
+    ├── codegen/
+    │   └── test_codegen.cpp
+    └── jit/
+        └── test_jit.cpp
 ```
 
 ## Prerequisites
@@ -145,6 +150,28 @@ entry:
 # or
 printf "fn add(x, y) { return x + y; }\nadd(3, 4);\n" | ./build/viper
 ```
+
+Top-level expressions are compiled and executed immediately:
+
+```text
+2 + 3 * 4;
+Evaluated to 14
+```
+
+A source file may define a zero-argument `main()` function instead of a top-level expression. Viper will run it automatically:
+
+```text
+fn main() {
+    return 40 + 2;
+}
+```
+
+```bash
+./build/viper program.vp
+# Evaluated to 42
+```
+
+Run `./build/viper --help` to see the command-line usage.
 
 ## License
 

@@ -27,6 +27,11 @@ llvm::Value* UnaryExpressionAST::codegen(CodegenContext& ctx) {
 
     switch (Op_) {
         case '!': {
+            /*
+             * Logical NOT: compare against 0.0 (`fcmp oeq`) to produce an `i1`,
+             * then widen it back to a Viper `double` (1.0 if zero, 0.0 otherwise)
+             * via CreateUIToFP.
+             */
             llvm::Value* Zero = llvm::ConstantFP::get(ctx.context(), llvm::APFloat(0.0));
             llvm::Value* IsZero = ctx.builder().CreateFCmpOEQ(OperandV, Zero, "nottmp");
             return ctx.builder().CreateUIToFP(

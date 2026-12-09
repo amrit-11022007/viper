@@ -38,6 +38,7 @@ bool VariableDeclarationAST::codegen(CodegenContext& ctx) {
         return false;
     }
 
+    /* Infer the local variable's type from its initializer and allocate an entry alloca. */
     Type valueType = getValueType(value);
     llvm::AllocaInst* storage = ctx.createEntryBlockAlloca(
         getLLVMType(valueType, ctx.context()),
@@ -48,6 +49,7 @@ bool VariableDeclarationAST::codegen(CodegenContext& ctx) {
 }
 
 bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
+    /* Module::getNamedValue checks both GlobalVariables and Functions for name collisions. */
     if (ctx.module().getNamedValue(Name_)) {
         std::string msg = "Variable '" + Name_ + "' is already declared";
         ctx.logger().reportError(msg.c_str());
@@ -56,6 +58,13 @@ bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
 
     if (const auto* stringInitializer =
             dynamic_cast<const StringExpressionAST*>(Initializer_.get())) {
+        /*
+         * Emit a null-terminated ConstantDataArray (`[N x i8]`) stored in a
+         * private read-only global, then point the mutable ExternalLinkage
+         * pointer global `@Name_` at that backing buffer. Note that passing
+         * `ctx.module()` to `new llvm::GlobalVariable(...)` transfers ownership
+         * of the GlobalVariable directly to the LLVM Module.
+         */
         auto* chars = llvm::ConstantDataArray::getString(
             ctx.context(), stringInitializer->getValue(), true);
         auto* charsGlobal = new llvm::GlobalVariable(
@@ -82,6 +91,7 @@ bool VariableDeclarationAST::codegenGlobal(CodegenContext& ctx) {
         return false;
     }
 
+    /* Wrap the compile-time double in ConstantFP and attach an ExternalLinkage global. */
     auto* initializer = llvm::ConstantFP::get(ctx.context(), llvm::APFloat(value));
     new llvm::GlobalVariable(
         ctx.module(),

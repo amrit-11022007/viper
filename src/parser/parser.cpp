@@ -7,12 +7,14 @@
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Support/Error.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include "viper/ast/expressions.h"
 #include "viper/ast/function.h"
 #include "viper/ast/prototype.h"
 #include "viper/ast/statements.h"
+#include "viper/jit/jit.h"
 #include "viper/lexer/lexer.h"
 #include "viper/lexer/token.h"
 
@@ -32,11 +34,12 @@ std::unique_ptr<BlockAST> wrapExpressionAsBlock(std::unique_ptr<ExpressionAST> E
 
 } // namespace
 
-Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut)
+Parser::Parser(Lexer& lexer, std::FILE* out, std::FILE* errOut, ViperJIT* jit)
     : lexer_(lexer),
       logger_(errOut),
       codegen_(logger_),
       out_(out),
+      jit_(jit),
       BinopPrecedence_{
           {token_logical_or, 4},
           {token_logical_and, 6},
@@ -573,14 +576,57 @@ std::unique_ptr<PrototypeAST> Parser::parseExtern() {
     return parsePrototype();
 }
 
+bool Parser::hasDefinedFunction(const std::string& name) const {
+    return definedFunctions_.find(name) != definedFunctions_.end();
+}
+
+std::size_t Parser::definedFunctionArity(const std::string& name) const {
+    auto it = definedFunctions_.find(name);
+    return (it != definedFunctions_.end()) ? it->second : 0;
+}
+
+void Parser::syncPrototypesToModule() {
+    for (const auto& entry : functionProtos_) {
+        entry.second->codegen(codegen_);
+    }
+}
+
+CodegenContext::CompiledModule Parser::takeAndResetModule() {
+    auto compiled = codegen_.takeModuleAndReset();
+    syncPrototypesToModule();
+    return compiled;
+}
+
 void Parser::handleDefinition() {
     if (auto FnAST = parseDefinition()) {
+        const std::string name = FnAST->getProto()->getName();
+        if (jit_ && definedFunctions_.count(name)) {
+            logger_.reportError("Function cannot be redefined.");
+            return;
+        }
         if (auto* FnIR = FnAST->codegen(codegen_)) {
             /* Print the LLVM IR for this function definition (`define double @name(...)`). */
             std::string ir;
             llvm::raw_string_ostream os(ir);
             FnIR->print(os);
             std::fprintf(out_, "Read function definition:\n%s\n", ir.c_str());
+
+            if (jit_) {
+                const std::size_t arity = FnAST->getProto()->getArgs().size();
+                functionProtos_[name] = std::make_unique<PrototypeAST>(
+                    name, FnAST->getProto()->getArgs());
+                auto compiled = takeAndResetModule();
+                if (auto err = jit_->addModule(
+                        std::move(compiled.module), std::move(compiled.context))) {
+                    std::string msg = "JIT error: " + llvm::toString(std::move(err));
+                    logger_.reportError(msg.c_str());
+                    return;
+                }
+                definedFunctions_[name] = arity;
+            }
+        } else if (jit_) {
+            /* Restore any prior extern declaration if failed FunctionAST erased it. */
+            syncPrototypesToModule();
         }
     } else {
         /* Skip the bad token for basic panic-mode error recovery. */
@@ -596,6 +642,11 @@ void Parser::handleExtern() {
             llvm::raw_string_ostream os(ir);
             ProtoIR->print(os);
             std::fprintf(out_, "Read extern:\n%s\n", ir.c_str());
+
+            if (jit_) {
+                const std::string name = ProtoAST->getName();
+                functionProtos_[name] = std::move(ProtoAST);
+            }
         }
     } else {
         getNextToken();
@@ -613,6 +664,15 @@ void Parser::handleVariableDeclaration() {
             llvm::raw_string_ostream os(ir);
             codegen_.module().getGlobalVariable(Decl->getName())->print(os);
             std::fprintf(out_, "Read variable declaration:\n%s\n", ir.c_str());
+
+            if (jit_) {
+                auto compiled = takeAndResetModule();
+                if (auto err = jit_->addModule(
+                        std::move(compiled.module), std::move(compiled.context))) {
+                    std::string msg = "JIT error: " + llvm::toString(std::move(err));
+                    logger_.reportError(msg.c_str());
+                }
+            }
         }
     } else {
         getNextToken();
@@ -622,17 +682,30 @@ void Parser::handleVariableDeclaration() {
 void Parser::handleTopLevelExpression() {
     if (auto FnAST = parseTopLevelExpression()) {
         if (auto* FnIR = FnAST->codegen(codegen_)) {
-            /* Print the anonymous wrapper function IR (`define double @__anon_expr()`). */
-            std::string ir;
-            llvm::raw_string_ostream os(ir);
-            FnIR->print(os);
-            std::fprintf(out_, "Read top-level expression:\n%s\n", ir.c_str());
+            if (jit_) {
+                auto compiled = takeAndResetModule();
+                auto result = jit_->evalModule(
+                    std::move(compiled.module), std::move(compiled.context));
+                if (!result) {
+                    std::string msg = "JIT error: " + llvm::toString(result.takeError());
+                    logger_.reportError(msg.c_str());
+                } else {
+                    hasEvaluatedTopLevel_ = true;
+                    std::fprintf(out_, "Evaluated to %.15g\n", *result);
+                }
+            } else {
+                /* Print the anonymous wrapper function IR (`define double @__anon_expr()`). */
+                std::string ir;
+                llvm::raw_string_ostream os(ir);
+                FnIR->print(os);
+                std::fprintf(out_, "Read top-level expression:\n%s\n", ir.c_str());
 
-            /*
-             * Remove the temporary anonymous function from the LLVM Module so future
-             * top-level expressions can reuse `__anon_expr` without colliding.
-             */
-            FnIR->eraseFromParent();
+                /*
+                 * Remove the temporary anonymous function from the LLVM Module so future
+                 * top-level expressions can reuse `__anon_expr` without colliding.
+                 */
+                FnIR->eraseFromParent();
+            }
         }
     } else {
         getNextToken();
