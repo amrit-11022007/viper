@@ -18,6 +18,67 @@ CallExpressionAST::CallExpressionAST(const std::string& Callee,
 CallExpressionAST::~CallExpressionAST() = default;
 
 llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
+    if (Callee_ == "emit") {
+        if (Args_.size() != 1) {
+            return ctx.logger().logErrorV(
+                "emit expects exactly one argument");
+        }
+
+        llvm::Value* ArgV = Args_[0]->codegen(ctx);
+        if (!ArgV) {
+            return nullptr;
+        }
+
+        const char* runtimeName =
+            ArgV->getType()->isPointerTy() ? "__viper_emit_string" : "emit";
+        llvm::Function* RuntimeFn = ctx.module().getFunction(runtimeName);
+        if (!RuntimeFn) {
+            return ctx.logger().logErrorV(
+                "emit runtime function is not declared");
+        }
+        if (!ArgV->getType()->isDoubleTy() &&
+            !ArgV->getType()->isPointerTy()) {
+            return ctx.logger().logErrorV(
+                "emit expects a number or string");
+        }
+        return ctx.builder().CreateCall(RuntimeFn, {ArgV});
+    }
+
+    if (Callee_ == "absorb") {
+        if (Args_.size() != 1 && Args_.size() != 2) {
+            return ctx.logger().logErrorV(
+                "absorb expects a prompt and optional type");
+        }
+
+        llvm::Value* PromptV = Args_[0]->codegen(ctx);
+        if (!PromptV || !PromptV->getType()->isPointerTy()) {
+            return ctx.logger().logErrorV(
+                "absorb prompt must be a string");
+        }
+
+        const char* runtimeName = "absorb";
+        if (Args_.size() == 2) {
+            const auto* typeArg =
+                dynamic_cast<const StringExpressionAST*>(Args_[1].get());
+            if (!typeArg ||
+                (typeArg->getValue() != "number" &&
+                 typeArg->getValue() != "string")) {
+                return ctx.logger().logErrorV(
+                    "absorb type must be \"number\" or \"string\"");
+            }
+            if (typeArg->getValue() == "string") {
+                runtimeName = "__viper_absorb_string";
+            }
+        }
+
+        llvm::Function* RuntimeFn = ctx.module().getFunction(runtimeName);
+        if (!RuntimeFn) {
+            return ctx.logger().logErrorV(
+                "absorb runtime function is not declared");
+        }
+        return ctx.builder().CreateCall(RuntimeFn, {PromptV}, "calltmp");
+    }
+
     /*
      * Look up the callee by name in the Module's symbol table (covers both
      * `extern` declarations and previously defined `fn` functions).
@@ -52,7 +113,7 @@ llvm::Value* CallExpressionAST::codegen(CodegenContext& ctx) {
     }
 
     /* IRBuilder::CreateCall emits a `call` instruction invoking CalleeF with ArgsV. */
-    return ctx.builder().CreateCall(CalleeF, ArgsV, "calltmp");
+    return ctx.builder().CreateCall(CalleeF, ArgsV);
 }
 
 } // namespace viper

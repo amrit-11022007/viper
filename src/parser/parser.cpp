@@ -104,6 +104,12 @@ std::unique_ptr<ExpressionAST> Parser::parseParentExpression() {
 std::unique_ptr<ExpressionAST> Parser::parseIdentifierExpression() {
     std::string IdName = lexer_.identifier();
     getNextToken();
+    return parseIdentifierExpressionWithName(IdName);
+}
+
+std::unique_ptr<ExpressionAST> Parser::parseIdentifierExpressionWithName(
+    const std::string& IdName
+) {
 
     /* No '(' after identifier => variable reference; otherwise function call. */
     if (CurrentToken_ != '(') {
@@ -473,8 +479,39 @@ std::unique_ptr<StatementAST> Parser::parseStatement() {
             return parseDoWhileStatement();
         case token_for:
             return parseForStatement();
-        case token_identifier:
-            return parseAssignmentStatement();
+        case token_identifier: {
+            std::string Name = lexer_.identifier();
+            getNextToken();
+            if (CurrentToken_ == '(') {
+                auto Expression = parseIdentifierExpressionWithName(Name);
+                if (!Expression) {
+                    return nullptr;
+                }
+                if (CurrentToken_ != ';') {
+                    return logger_.logErrorS(
+                        "Expected ';' after expression statement");
+                }
+                getNextToken();
+                return std::make_unique<ExpressionStatementAST>(
+                    std::move(Expression));
+            }
+            if (CurrentToken_ != '=') {
+                return logger_.logErrorS(
+                    "Expected '=' or function call in statement");
+            }
+            getNextToken();
+            auto Value = parseExpression();
+            if (!Value) {
+                return nullptr;
+            }
+            if (CurrentToken_ != ';') {
+                return logger_.logErrorS(
+                    "Expected ';' after assignment statement");
+            }
+            getNextToken();
+            return std::make_unique<AssignmentStatementAST>(
+                Name, std::move(Value));
+        }
         case '{':
             return parseBlock();
         default:

@@ -47,6 +47,9 @@ public:
         std::unique_ptr<llvm::LLVMContext> Context
     );
 
+    /* Registers the native runtime functions exposed to generated LLVM IR. */
+    llvm::Error registerRuntimeFunctions();
+
     /* Creates a ResourceTracker bound to LLJIT's Main JITDylib. */
     llvm::orc::ResourceTrackerSP createResourceTracker();
 

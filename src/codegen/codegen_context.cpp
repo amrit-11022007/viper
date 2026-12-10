@@ -1,10 +1,12 @@
 #include "viper/codegen/codegen_context.h"
 
 #include <utility>
+#include <vector>
 
 #include <llvm/ADT/APFloat.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalValue.h>
 #include <llvm/IR/GlobalVariable.h>
@@ -18,6 +20,43 @@
 
 namespace viper {
 
+namespace {
+
+llvm::Function* declareRuntimeFunction(
+    llvm::Module& module,
+    const std::string& name,
+    llvm::Type* returnType,
+    std::vector<llvm::Type*> parameters
+) {
+    llvm::FunctionType* functionType =
+        llvm::FunctionType::get(returnType, parameters, false);
+    return llvm::Function::Create(
+        functionType,
+        llvm::Function::ExternalLinkage,
+        name,
+        module);
+}
+
+void declareRuntimeFunctions(llvm::Module& module, llvm::LLVMContext& context) {
+    llvm::Type* doubleType = llvm::Type::getDoubleTy(context);
+    llvm::Type* pointerType = llvm::PointerType::getUnqual(context);
+    llvm::Type* voidType = llvm::Type::getVoidTy(context);
+
+    declareRuntimeFunction(module, "sqrt", doubleType, {doubleType});
+    declareRuntimeFunction(module, "sin", doubleType, {doubleType});
+    declareRuntimeFunction(module, "cos", doubleType, {doubleType});
+    declareRuntimeFunction(module, "pow", doubleType, {doubleType, doubleType});
+    declareRuntimeFunction(module, "abs", doubleType, {doubleType});
+
+    declareRuntimeFunction(module, "emit", voidType, {doubleType});
+    declareRuntimeFunction(module, "__viper_emit_string", voidType, {pointerType});
+    declareRuntimeFunction(module, "absorb", doubleType, {pointerType});
+    declareRuntimeFunction(
+        module, "__viper_absorb_string", pointerType, {pointerType});
+}
+
+} // namespace
+
 CodegenContext::CodegenContext(ErrorLogger& logger, const std::string& moduleName)
     : logger_(logger),
       moduleName_(moduleName),
@@ -28,7 +67,9 @@ CodegenContext::CodegenContext(ErrorLogger& logger, const std::string& moduleNam
        */
       context_(std::make_unique<llvm::LLVMContext>()),
       module_(std::make_unique<llvm::Module>(moduleName_, *context_)),
-      builder_(std::make_unique<llvm::IRBuilder<>>(*context_)) {}
+      builder_(std::make_unique<llvm::IRBuilder<>>(*context_)) {
+    declareRuntimeFunctions(*module_, *context_);
+}
 
 CodegenContext::~CodegenContext() = default;
 
@@ -72,6 +113,7 @@ CodegenContext::CompiledModule CodegenContext::takeModuleAndReset() {
     context_ = std::make_unique<llvm::LLVMContext>();
     module_ = std::make_unique<llvm::Module>(moduleName_, *context_);
     builder_ = std::make_unique<llvm::IRBuilder<>>(*context_);
+    declareRuntimeFunctions(*module_, *context_);
 
     /*
      * Re-declare previously defined globals with ExternalLinkage and no

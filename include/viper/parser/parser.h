@@ -61,6 +61,8 @@ private:
     std::unique_ptr<ExpressionAST> parseStringExpression();
     std::unique_ptr<ExpressionAST> parseParentExpression();
     std::unique_ptr<ExpressionAST> parseIdentifierExpression();
+    std::unique_ptr<ExpressionAST> parseIdentifierExpressionWithName(
+        const std::string& Name);
     std::unique_ptr<ExpressionAST> parsePrimary();
     std::unique_ptr<ExpressionAST> parseUnary();
     std::unique_ptr<ExpressionAST> parseBinaryOperationsRHS(

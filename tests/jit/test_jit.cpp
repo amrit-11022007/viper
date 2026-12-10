@@ -1,7 +1,9 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include <llvm/IR/LLVMContext.h>
@@ -138,6 +140,71 @@ void testJITGlobalsAndExterns() {
     std::fclose(err);
 }
 
+void testJITRuntimeFunctions() {
+    std::FILE* f = makeStringFile(
+        "sqrt(9)\n"
+        "sin(0)\n"
+        "cos(0)\n"
+        "pow(2, 3)\n"
+        "abs(0 - 7)\n");
+    std::FILE* out = makeStringFile("");
+    std::FILE* err = makeStringFile("");
+
+    viper::ViperJIT jit;
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, out, err, &jit);
+    parser.mainLoop(false);
+
+    assert(parser.errorCount() == 0);
+    std::string output = readStringFile(out);
+    assert(output.find("Evaluated to 3\n") != std::string::npos);
+    assert(output.find("Evaluated to 0\n") != std::string::npos);
+    assert(output.find("Evaluated to 1\n") != std::string::npos);
+    assert(output.find("Evaluated to 8\n") != std::string::npos);
+    assert(output.find("Evaluated to 7\n") != std::string::npos);
+
+    std::fclose(f);
+    std::fclose(out);
+    std::fclose(err);
+}
+
+void testJITUnifiedIOFunctions() {
+    std::FILE* f = makeStringFile(
+        "fn main() {\n"
+        "    emit(\"hello\");\n"
+        "    emit(42);\n"
+        "    var number = absorb(\"number?\");\n"
+        "    var text = absorb(\"text?\", \"string\");\n"
+        "    emit(text);\n"
+        "    return number;\n"
+        "}\n");
+    std::FILE* out = makeStringFile("");
+    std::FILE* err = makeStringFile("");
+    std::istringstream input("42\nhello world\n");
+    std::ostringstream runtimeOutput;
+    std::streambuf* originalIn = std::cin.rdbuf(input.rdbuf());
+    std::streambuf* originalOut = std::cout.rdbuf(runtimeOutput.rdbuf());
+
+    viper::ViperJIT jit;
+    viper::Lexer lexer(f);
+    viper::Parser parser(lexer, out, err, &jit);
+    parser.mainLoop(false);
+
+    assert(parser.errorCount() == 0);
+    auto result = jit.runMain();
+    assert(static_cast<bool>(result));
+    assert(std::fabs(*result - 42.0) < 1e-9);
+
+    std::cin.rdbuf(originalIn);
+    std::cout.rdbuf(originalOut);
+    assert(runtimeOutput.str() ==
+           "hello\n42\nnumber? text? hello world\n");
+
+    std::fclose(f);
+    std::fclose(out);
+    std::fclose(err);
+}
+
 void testJITRunMain() {
     std::FILE* f = makeStringFile(
         "var base = 40;\n"
@@ -213,6 +280,8 @@ int main() {
     testJITArithmeticAndTopLevelExpressions();
     testJITFunctionsControlFlowAndRecursion();
     testJITGlobalsAndExterns();
+    testJITRuntimeFunctions();
+    testJITUnifiedIOFunctions();
     testJITRunMain();
     testJITErrorRecoveryAndNullSafety();
     std::printf("All Viper JIT tests passed.\n");

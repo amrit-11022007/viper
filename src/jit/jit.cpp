@@ -1,4 +1,5 @@
 #include "viper/jit/jit.h"
+#include "runtime/runtime.h"
 
 #include <mutex>
 #include <stdexcept>
@@ -44,6 +45,10 @@ ViperJIT::ViperJIT() {
         throw std::runtime_error(llvm::toString(JIT.takeError()));
     }
     JIT_ = std::move(*JIT);
+
+    if (auto Err = registerRuntimeFunctions()) {
+        throw std::runtime_error(llvm::toString(std::move(Err)));
+    }
 }
 
 ViperJIT::~ViperJIT() = default;
@@ -95,6 +100,67 @@ llvm::Error ViperJIT::addModule(
             llvm::inconvertibleErrorCode(), "ResourceTracker must not be null");
     }
     return addModuleImpl(std::move(RT), std::move(Module), std::move(Context));
+}
+
+llvm::Error ViperJIT::registerRuntimeFunctions() {
+    auto& ES = JIT_->getExecutionSession();
+    auto& JD = JIT_->getMainJITDylib();
+
+    llvm::orc::MangleAndInterner Mangle(
+        ES,
+        JIT_->getDataLayout()
+    );
+
+    llvm::orc::SymbolMap Symbols;
+
+    Symbols[Mangle("emit")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_emit_number),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("__viper_emit_string")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_emit_string),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("absorb")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_absorb_number),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("__viper_absorb_string")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_absorb_string),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("sqrt")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_sqrt),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("sin")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_sin),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("cos")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_cos),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("pow")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_pow),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    Symbols[Mangle("abs")] = {
+        llvm::orc::ExecutorAddr::fromPtr(&viper_abs),
+        llvm::JITSymbolFlags::Callable
+    };
+
+    return JD.define(llvm::orc::absoluteSymbols(
+        std::move(Symbols)
+    ));
 }
 
 llvm::orc::ResourceTrackerSP ViperJIT::createResourceTracker() {

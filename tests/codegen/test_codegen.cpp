@@ -128,6 +128,27 @@ void testCodegenExternAndFunction() {
     std::fclose(devNull);
 }
 
+void testRuntimeDeclarations() {
+    std::FILE* devNull = makeStringFile("");
+    viper::ErrorLogger logger(devNull);
+    viper::CodegenContext ctx(logger);
+
+    std::string ir = ctx.dumpIR();
+    assert(ir.find("declare double @sqrt(double)") != std::string::npos);
+    assert(ir.find("declare double @sin(double)") != std::string::npos);
+    assert(ir.find("declare double @cos(double)") != std::string::npos);
+    assert(ir.find("declare double @pow(double, double)") != std::string::npos);
+    assert(ir.find("declare double @abs(double)") != std::string::npos);
+    assert(ir.find("declare void @emit(double)") != std::string::npos);
+    assert(ir.find("declare void @__viper_emit_string(ptr)") != std::string::npos);
+    assert(ir.find("declare double @absorb(ptr)") != std::string::npos);
+    assert(ir.find("declare ptr @__viper_absorb_string(ptr)") != std::string::npos);
+    assert(ir.find("declare void @viper_emit_number") == std::string::npos);
+    assert(ir.find("declare double @viper_absorb_number") == std::string::npos);
+
+    std::fclose(devNull);
+}
+
 void testStatementsAndBlocks() {
     std::FILE* devNull = makeStringFile("");
     viper::ErrorLogger logger(devNull);
@@ -613,6 +634,7 @@ void testParseAndCodegenErrors() {
 int main() {
     testExpressionAndArithmeticIR();
     testCodegenExternAndFunction();
+    testRuntimeDeclarations();
     testStatementsAndBlocks();
     testMultipleTopLevelExpressions();
     testTopLevelVariableDeclaration();

@@ -99,6 +99,21 @@ ctest --test-dir build --output-on-failure
 
 ## Usage
 
+### Built-in runtime functions
+
+The runtime provides `sqrt`, `sin`, `cos`, `pow`, and `abs` for numeric values.
+Use `emit(value)` to print a number or string. Use `absorb(prompt)` to read a
+number, or `absorb(prompt, "string")` to read a line of text.
+
+```text
+fn main() {
+    emit("Enter a number:");
+    var value = absorb("number?");
+    emit(value);
+    return value;
+}
+```
+
 ### Interactive REPL
 
 ```bash

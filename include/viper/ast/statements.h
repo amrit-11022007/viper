@@ -12,6 +12,21 @@ class CodegenContext;
 class ExpressionAST;
 
 /*
+ * Expression statement node (e.g. `emit("ready");`).
+ */
+class ExpressionStatementAST : public StatementAST {
+public:
+    explicit ExpressionStatementAST(std::unique_ptr<ExpressionAST> Expression);
+    ~ExpressionStatementAST() override;
+
+    const ExpressionAST* getExpressionConst() const { return Expression_.get(); }
+    bool codegen(CodegenContext& ctx) override;
+
+private:
+    std::unique_ptr<ExpressionAST> Expression_;
+};
+
+/*
  * Variable assignment statement node (e.g. `x = expr;`).
  */
 class AssignmentStatementAST : public StatementAST {

@@ -23,6 +23,8 @@ else()
 endif()
 
 add_library(viper_lib STATIC
+    include/runtime/io.cpp
+    include/runtime/math.cpp
     src/lexer/lexer.cpp
     src/parser/parser.cpp
     src/ast/expressions/number.cpp
@@ -33,6 +35,7 @@ add_library(viper_lib STATIC
     src/ast/expressions/logical.cpp
     src/ast/expressions/call.cpp
     src/ast/statements/block.cpp
+    src/ast/statements/expression.cpp
     src/ast/statements/declaration.cpp
     src/ast/statements/assignment.cpp
     src/ast/statements/return.cpp
@@ -103,3 +106,5 @@ viper_add_test_executable(viper_lexer_tests tests/lexer/test_lexer.cpp)
 viper_add_test_executable(viper_parser_tests tests/parser/test_parser.cpp)
 viper_add_test_executable(viper_codegen_tests tests/codegen/test_codegen.cpp)
 viper_add_test_executable(viper_jit_tests tests/jit/test_jit.cpp)
+viper_add_test_executable(viper_runtime_tests tests/runtime/test_io.cpp)
+viper_add_test_executable(viper_math_runtime_tests tests/runtime/test_math.cpp)
